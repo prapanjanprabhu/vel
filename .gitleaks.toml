@@ -1,0 +1,11 @@
+title = "Vel gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented non-secret fixtures"
+paths = [
+  '''(^|/)go\.sum$''',
+  '''(^|/)package-lock\.json$''',
+]

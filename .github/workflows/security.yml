@@ -1,0 +1,121 @@
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *" # nightly: new CVEs appear without code changes
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-sast-and-vulns:
+    name: gosec, govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: api/go.mod
+          cache: true
+      - run: bash scripts/install-tools.sh
+      - name: gosec
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          for m in pkg api worker agent statuspage; do (cd $m && gosec -quiet ./...); done
+      - name: govulncheck
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          for m in pkg api worker agent statuspage; do (cd $m && govulncheck ./...); done
+
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - run: pip install semgrep==1.181.0
+      - name: Semgrep (Vel rules; fails on any finding)
+        run: semgrep scan --config semgrep/vel.yml --error --metrics=off .
+      - name: Semgrep (community Go ruleset; needs network to fetch rules)
+        run: semgrep scan --config p/golang --config p/typescript --severity ERROR --error --metrics=off .
+
+  secrets:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: api/go.mod
+          cache: true
+      - run: bash scripts/install-tools.sh
+      - name: Scan full history
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          gitleaks detect --no-banner --redact --config .gitleaks.toml
+
+  trivy:
+    name: trivy (filesystem + IaC + Dockerfile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+
+  osv:
+    name: osv-scanner (dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: api/go.mod
+          cache: true
+      - run: bash scripts/install-tools.sh
+      - name: Scan lockfiles
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          osv-scanner scan source --recursive .
+
+  sbom:
+    name: syft SBOM
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          path: .
+          format: spdx-json
+          artifact-name: sbom-source.spdx.json

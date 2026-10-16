@@ -1,0 +1,68 @@
+rules:
+  - id: vel-no-default-http-client
+    languages: [go]
+    severity: ERROR
+    message: >
+      Tenant-controlled URLs must use pkg/safenet (SSRF-safe dialer, ADR-0009).
+      http.DefaultClient and package-level http.Get/Post are forbidden.
+    pattern-either:
+      - pattern: http.DefaultClient
+      - pattern: http.Get(...)
+      - pattern: http.Head(...)
+      - pattern: http.Post(...)
+      - pattern: http.PostForm(...)
+    paths:
+      exclude:
+        - "*_test.go"
+
+  - id: vel-no-raw-dial
+    languages: [go]
+    severity: ERROR
+    message: Raw net.Dial bypasses SSRF protection. Use pkg/safenet.
+    pattern-either:
+      - pattern: net.Dial(...)
+      - pattern: net.DialTimeout(...)
+    paths:
+      exclude:
+        - "*_test.go"
+        - "pkg/safenet/*"
+
+  - id: vel-sql-string-building
+    languages: [go]
+    severity: ERROR
+    message: >
+      SQL must be parameterized. Do not build queries with fmt.Sprintf or
+      string concatenation.
+    pattern-either:
+      - pattern: $DB.Query($Q + ..., ...)
+      - pattern: $DB.Exec($Q + ..., ...)
+      - pattern: $DB.QueryRow($Q + ..., ...)
+      - pattern: $DB.Query(fmt.Sprintf(...), ...)
+      - pattern: $DB.Exec(fmt.Sprintf(...), ...)
+      - pattern: $DB.QueryRow(fmt.Sprintf(...), ...)
+      - pattern: $DB.Query(ctx, fmt.Sprintf(...), ...)
+      - pattern: $DB.Exec(ctx, fmt.Sprintf(...), ...)
+      - pattern: $DB.QueryRow(ctx, fmt.Sprintf(...), ...)
+
+  - id: vel-no-math-rand-for-secrets
+    languages: [go]
+    severity: ERROR
+    message: math/rand is not cryptographically secure. Use crypto/rand for tokens, nonces and IDs.
+    pattern-either:
+      - pattern: import "math/rand"
+      - pattern: import "math/rand/v2"
+    paths:
+      exclude:
+        - "*_test.go"
+
+  - id: vel-insecure-tls
+    languages: [go]
+    severity: ERROR
+    message: InsecureSkipVerify disables certificate validation.
+    pattern: "tls.Config{..., InsecureSkipVerify: true, ...}"
+
+  - id: vel-no-nextpublic-secrets
+    languages: [generic]
+    severity: ERROR
+    message: NEXT_PUBLIC_ variables are shipped to browsers; never put secrets in them.
+    pattern-regex: 'NEXT_PUBLIC_[A-Z_]*(SECRET|TOKEN|KEY|PASSWORD)'

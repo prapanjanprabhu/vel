@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: gomod
+    directories: [/pkg, /api, /worker, /agent, /statuspage]
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directories: [/deploy]
+    schedule: { interval: weekly }
+  - package-ecosystem: docker-compose
+    directories: [/deploy/compose]
+    schedule: { interval: weekly }
