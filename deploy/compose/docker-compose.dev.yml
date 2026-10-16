@@ -1,0 +1,45 @@
+# Dev dependencies only (Postgres, Mailpit). Run Go services on the host with `go run`.
+# Everything binds to 127.0.0.1. Images are pinned by digest.
+# Create secrets first: bash scripts/gen-dev-secrets.sh
+name: vel-dev
+
+services:
+  postgres:
+    # postgres:18-alpine (digest verified 2026-10-16)
+    image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vel_owner
+      POSTGRES_DB: vel
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+    secrets: [pg_password]
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vel_owner -d vel"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    # axllent/mailpit:v1.30 (digest verified 2026-10-16). Catches all dev email; nothing leaves the machine.
+    image: axllent/mailpit:v1.30@sha256:d5ecbb067db3705fa953d79e1b7f81ef84038df67aba6c52825d8c02a1ea748a
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025" # SMTP
+      - "127.0.0.1:8025:8025" # web UI
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+secrets:
+  pg_password:
+    file: ./secrets/pg_password
+
+volumes:
+  pgdata:

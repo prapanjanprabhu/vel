@@ -1,0 +1,43 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    - bodyclose
+    - noctx
+    - sqlclosecheck
+    - rowserrcheck
+    - gosec
+    - forbidigo
+    - errorlint
+    - misspell
+    - nilerr
+  settings:
+    forbidigo:
+      # Tenant-controlled destinations must go through pkg/safenet (ADR-0009).
+      forbid:
+        - pattern: '^http\.(DefaultClient|Get|Head|Post|PostForm)$'
+          msg: use pkg/safenet; the default HTTP client is not SSRF-safe
+        - pattern: '^net\.(Dial|DialTimeout)$'
+          msg: use pkg/safenet; raw dialing is not SSRF-safe
+        - pattern: '^fmt\.Print(f|ln)?$'
+          msg: use log/slog; never print potentially sensitive data
+      analyze-types: true
+    gosec:
+      excludes: []
+  exclusions:
+    rules:
+      # CLIs may print their version.
+      - path: cmd/.*/main\.go
+        linters: [forbidigo]
+        text: fmt\.Print
+      - path: _test\.go
+        linters: [gosec, forbidigo, noctx]

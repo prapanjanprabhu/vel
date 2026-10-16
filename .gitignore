@@ -1,0 +1,29 @@
+# tools and build output
+.tools/
+bin/
+dist/
+*.exe
+*.test
+coverage.out
+
+# secrets: never commit
+.env
+.env.*
+!.env.example
+deploy/compose/secrets/*
+!deploy/compose/secrets/.gitkeep
+*.age-key
+*.key
+*.pem
+keys.txt
+
+# node
+node_modules/
+web/.next/
+web/out/
+
+# editors/OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
