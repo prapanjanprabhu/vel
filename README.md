@@ -11,6 +11,7 @@ bash scripts/install-tools.sh     # pinned linters/scanners into .tools/bin
 bash scripts/check.sh all         # fmt, vet, test, lint, gosec, govulncheck, gitleaks
 bash scripts/gen-dev-secrets.sh   # local-only Postgres password (gitignored)
 docker compose -f deploy/compose/docker-compose.dev.yml up -d   # Postgres + Mailpit
+bash scripts/test-db.sh           # DB-backed tests: RLS isolation, audit chain, migrations
 cd api && go run ./cmd/api        # http://127.0.0.1:8080/healthz
 ```
 With GNU make installed, `make check`, `make up`, `make semgrep` wrap the same scripts.

@@ -4,7 +4,7 @@ updates:
     directory: /
     schedule: { interval: weekly }
   - package-ecosystem: gomod
-    directories: [/pkg, /api, /worker, /agent, /statuspage]
+    directories: [/pkg, /migrations, /api, /worker, /agent, /statuspage]
     schedule: { interval: weekly }
   - package-ecosystem: docker
     directories: [/deploy]

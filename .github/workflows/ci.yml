@@ -35,6 +35,37 @@ jobs:
       - name: lint (staticcheck + golangci-lint)
         run: bash scripts/check.sh lint
 
+  db-tests:
+    name: database tests (RLS isolation, audit chain, migrations)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        # postgres:18-alpine pinned by digest; ephemeral CI-only instance, never reachable from outside the runner
+        image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        env:
+          POSTGRES_USER: vel_owner
+          POSTGRES_PASSWORD: ci-ephemeral-not-a-secret
+          POSTGRES_DB: vel
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vel_owner -d vel"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      VEL_TEST_ADMIN_DSN: postgres://vel_owner:ci-ephemeral-not-a-secret@127.0.0.1:5432/vel?sslmode=disable
+      VEL_REQUIRE_DB: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: api/go.mod
+          cache: true
+      - name: Database-backed tests (race detector on)
+        working-directory: api
+        run: CGO_ENABLED=1 go test -race -count=1 ./...
+
   docker-build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -44,6 +75,7 @@ jobs:
           - { module: api, cmd: api }
           - { module: worker, cmd: worker }
           - { module: statuspage, cmd: statuspage }
+          - { module: api, cmd: migrate }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,8 +90,8 @@ jobs:
             CMD=${{ matrix.cmd }}
           push: false
           load: true
-          tags: vel-${{ matrix.module }}:ci
+          tags: vel-${{ matrix.cmd }}:ci
       - name: Image runs as non-root
         run: |
-          user="$(docker inspect --format '{{.Config.User}}' vel-${{ matrix.module }}:ci)"
+          user="$(docker inspect --format '{{.Config.User}}' vel-${{ matrix.cmd }}:ci)"
           test "$user" = "65532:65532"

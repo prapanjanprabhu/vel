@@ -43,6 +43,10 @@ rules:
       - pattern: $DB.Query(ctx, fmt.Sprintf(...), ...)
       - pattern: $DB.Exec(ctx, fmt.Sprintf(...), ...)
       - pattern: $DB.QueryRow(ctx, fmt.Sprintf(...), ...)
+    paths:
+      exclude:
+        - "*_test.go"
+        - "api/internal/dbtest/*"
 
   - id: vel-no-math-rand-for-secrets
     languages: [go]

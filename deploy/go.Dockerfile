@@ -10,6 +10,7 @@ ARG VERSION=dev
 WORKDIR /src
 COPY go.work ./
 COPY pkg ./pkg
+COPY migrations ./migrations
 COPY api ./api
 COPY worker ./worker
 COPY agent ./agent

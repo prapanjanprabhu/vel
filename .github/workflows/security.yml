@@ -31,11 +31,11 @@ jobs:
       - name: gosec
         run: |
           export PATH="$PWD/.tools/bin:$PATH"
-          for m in pkg api worker agent statuspage; do (cd $m && gosec -quiet ./...); done
+          for m in pkg migrations api worker agent statuspage; do (cd $m && gosec -quiet ./...); done
       - name: govulncheck
         run: |
           export PATH="$PWD/.tools/bin:$PATH"
-          for m in pkg api worker agent statuspage; do (cd $m && govulncheck ./...); done
+          for m in pkg migrations api worker agent statuspage; do (cd $m && govulncheck ./...); done
 
   semgrep:
     runs-on: ubuntu-latest
