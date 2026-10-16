@@ -135,7 +135,7 @@ func seedSide(t *testing.T, env *dbtest.Env, name string) side {
 		s.tenant, s.page, "status."+name+".example.test", "pending."+name+".example.test")
 	must(t, a, `INSERT INTO sessions (id_hash, user_id, csrf_hash, expires_at) VALUES (decode(repeat($2, 32), 'hex'), $1, decode(repeat('cd', 32), 'hex'), now() + interval '1 day')`,
 		s.user, map[string]string{"A": "01", "B": "02"}[name])
-	must(t, a, `INSERT INTO webauthn_credentials (user_id, credential_id, public_key) VALUES ($1, $2, '\x01')`,
+	must(t, a, `INSERT INTO webauthn_credentials (user_id, credential_id, public_key, credential_json) VALUES ($1, $2, '\x01', '{}')`,
 		s.user, []byte("cred-"+name))
 	return s
 }
@@ -152,7 +152,7 @@ func qident(name string) string { return pgx.Identifier{name}.Sanitize() }
 
 var globalNoRLS = map[string]bool{
 	"plans": true, "regions": true, "signing_keys": true, "audit_batches": true,
-	"billing_events": true, "schema_migrations": true,
+	"billing_events": true, "schema_migrations": true, "auth_challenges": true,
 }
 var userScoped = map[string]bool{
 	"users": true, "webauthn_credentials": true, "totp_credentials": true,
@@ -258,7 +258,7 @@ func TestApiPoliciesAlwaysReferenceTheContext(t *testing.T) {
 
 func TestAppRolesCannotBypassRLS(t *testing.T) {
 	env := dbtest.New(t)
-	for _, role := range []string{"vel_api", "vel_system", "vel_statuspage", "vel_audit_fn"} {
+	for _, role := range []string{"vel_api", "vel_system", "vel_statuspage", "vel_audit_fn", "vel_auth_fn"} {
 		var super, bypass, login, createDB, createRole bool
 		err := env.Admin.QueryRow(context.Background(),
 			`SELECT rolsuper, rolbypassrls, rolcanlogin, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = $1`, role).
@@ -266,8 +266,13 @@ func TestAppRolesCannotBypassRLS(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", role, err)
 		}
-		if super || bypass || login || createDB || createRole {
-			t.Errorf("%s has dangerous attributes: super=%v bypassrls=%v login=%v createdb=%v createrole=%v", role, super, bypass, login, createDB, createRole)
+		if super || bypass || createDB || createRole {
+			t.Errorf("%s has dangerous attributes: super=%v bypassrls=%v createdb=%v createrole=%v", role, super, bypass, createDB, createRole)
+		}
+		// Migrations create every role NOLOGIN; operators grant LOGIN out-of-band to the roles a process connects
+		// as (vel_api, later vel_system and vel_statuspage). The function-owner roles must never be able to log in.
+		if login && (role == "vel_audit_fn" || role == "vel_auth_fn") {
+			t.Errorf("%s must never have LOGIN", role)
 		}
 		var owned int
 		if err := env.Admin.QueryRow(context.Background(), `SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname = $1 AND c.relkind IN ('r','p','v')`, role).Scan(&owned); err != nil {
@@ -778,5 +783,35 @@ func TestPartitionMaintenance(t *testing.T) {
 		if _, err := sys.Exec(ctx, q); err == nil {
 			t.Errorf("%q must be rejected", q)
 		}
+	}
+}
+
+func TestPreAuthFunctionsAreRestrictedToApiRole(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	calls := []string{
+		`SELECT * FROM auth_user_by_email('A-owner@example.test')`,
+		`SELECT * FROM auth_session_by_hash(decode(repeat('01', 32), 'hex'))`,
+		`SELECT * FROM auth_api_key_by_prefix('velk_Axx')`,
+	}
+	for _, q := range calls {
+		if _, err := w.env.API.Exec(ctx, q); err != nil {
+			t.Errorf("api role must be able to run %q: %v", q, err)
+		}
+		for name, p := range map[string]*pgxpool.Pool{"system": w.env.System, "statuspage": w.env.StatusPage} {
+			_, err := p.Exec(ctx, q)
+			if code(err) != sqlstateInsufficientPrivilege {
+				t.Errorf("%s role ran %q: %v (want permission denied)", name, q, err)
+			}
+		}
+	}
+	// The functions return only what login needs: no way to enumerate users or read other tenants' rows.
+	var n int
+	if err := w.env.API.QueryRow(ctx, `SELECT count(*) FROM auth_user_by_email('nobody@example.test')`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("unknown e-mail: n=%d err=%v", n, err)
+	}
+	// Challenges are not readable by the status page role.
+	if _, err := w.env.StatusPage.Exec(ctx, `SELECT * FROM auth_challenges`); code(err) != sqlstateInsufficientPrivilege {
+		t.Fatalf("status page read auth_challenges: %v", err)
 	}
 }
