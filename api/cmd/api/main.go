@@ -16,14 +16,16 @@ import (
 
 	"github.com/vel-app/vel/api/internal/auth"
 	"github.com/vel-app/vel/api/internal/config"
+	"github.com/vel-app/vel/api/internal/monitors"
 	"github.com/vel-app/vel/pkg/buildinfo"
 	"github.com/vel-app/vel/pkg/httpsec"
+	"github.com/vel-app/vel/pkg/safenet"
 )
 
 const maxRequestBody = 1 << 20 // 1 MiB default; specific routes may lower it.
 
-// newHandler assembles the HTTP surface. authServer may be nil (health-only, used by tests).
-func newHandler(authServer *auth.Server) http.Handler {
+// newHandler assembles the HTTP surface; each register func mounts one module's routes (none in health-only tests).
+func newHandler(register ...func(*http.ServeMux)) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": buildinfo.Version})
@@ -32,8 +34,8 @@ func newHandler(authServer *auth.Server) http.Handler {
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
-	if authServer != nil {
-		authServer.Routes(mux)
+	for _, r := range register {
+		r(mux)
 	}
 	return httpsec.Chain(mux,
 		httpsec.SecureHeaders(httpsec.APIContentSecurityPolicy),
@@ -78,7 +80,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	handler := newHandler(auth.NewServer(svc, log))
+	authServer := auth.NewServer(svc, log)
+	monitorHandler := monitors.NewHandler(monitors.NewService(pool, safenet.NewDialer()), authServer)
+	handler := newHandler(authServer.Routes, monitorHandler.Routes)
 	if err := httpsec.Serve(ctx, httpsec.NewServer(cfg.Addr, handler), log); err != nil {
 		log.Error("server failed", "err", err)
 		os.Exit(1)

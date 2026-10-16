@@ -8,7 +8,7 @@ import (
 )
 
 func TestHealthEndpoints(t *testing.T) {
-	h := newHandler(nil)
+	h := newHandler()
 	for _, path := range []string{"/healthz", "/readyz"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -25,7 +25,7 @@ func TestHealthEndpoints(t *testing.T) {
 }
 
 func TestUnknownRouteAndMethod(t *testing.T) {
-	h := newHandler(nil)
+	h := newHandler()
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nope", nil))
