@@ -65,6 +65,21 @@ rules:
     message: InsecureSkipVerify disables certificate validation.
     pattern: "tls.Config{..., InsecureSkipVerify: true, ...}"
 
+  - id: vel-no-test-only-helpers-in-production
+    languages: [go]
+    severity: ERROR
+    message: >
+      UnsafeTestPolicy and UnsafeTestRoots weaken SSRF/TLS protections and exist for tests only.
+      They must never appear in non-test code.
+    pattern-either:
+      - pattern: safenet.UnsafeTestPolicy(...)
+      - pattern: UnsafeTestRoots
+    paths:
+      exclude:
+        - "*_test.go"
+        - "pkg/safenet/*"
+        - "pkg/checks/run.go"
+
   - id: vel-no-nextpublic-secrets
     languages: [generic]
     severity: ERROR

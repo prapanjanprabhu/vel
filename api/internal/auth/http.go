@@ -229,12 +229,12 @@ func (s *Server) public(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// authedHandler receives the resolved principal.
-type authedHandler func(w http.ResponseWriter, r *http.Request, p *Principal)
+// AuthedHandler receives the resolved principal.
+type AuthedHandler func(w http.ResponseWriter, r *http.Request, p *Principal)
 
 // authed authenticates (API key or session), enforces CSRF for cookie sessions, applies per-user and
 // per-tenant rate limits and checks the RBAC permission. perm "" means "any signed-in user".
-func (s *Server) authed(perm rbac.Permission, h authedHandler) http.HandlerFunc {
+func (s *Server) authed(perm rbac.Permission, h AuthedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.authenticate(r)
 		if err != nil {
@@ -293,7 +293,7 @@ func (s *Server) authenticate(r *http.Request) (*Principal, error) {
 }
 
 // sessionOnly rejects API-key principals for endpoints that manage the human account.
-func sessionOnly(h authedHandler) authedHandler {
+func sessionOnly(h AuthedHandler) AuthedHandler {
 	return func(w http.ResponseWriter, r *http.Request, p *Principal) {
 		if p.Kind != "session" {
 			writeError(w, http.StatusForbidden, "forbidden", "This endpoint requires a signed-in user.")
@@ -626,3 +626,24 @@ func (s *Server) Handler() http.Handler {
 		httpsec.MaxBody(maxJSONBody),
 	)
 }
+
+// Authed is the exported form of the authentication/CSRF/rate-limit/RBAC wrapper so other modules (monitors,
+// incidents, ...) protect their routes through exactly the same code path. perm "" means any signed-in user.
+func (s *Server) Authed(perm rbac.Permission, h AuthedHandler) http.HandlerFunc {
+	return s.authed(perm, h)
+}
+
+// WriteJSON writes a JSON response.
+func WriteJSON(w http.ResponseWriter, status int, v any) { writeJSON(w, status, v) }
+
+// WriteError writes the standard error envelope.
+func WriteError(w http.ResponseWriter, status int, code, msg string) {
+	writeError(w, status, code, msg)
+}
+
+// DecodeJSON strictly decodes a bounded JSON request body (unknown fields and trailing data are errors);
+// on failure it has already written the response and returns a non-nil error.
+func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any) error { return decodeJSON(w, r, dst) }
+
+// Fail maps a service error to the standard HTTP error response.
+func (s *Server) Fail(w http.ResponseWriter, r *http.Request, err error) { s.fail(w, r, err) }
