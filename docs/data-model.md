@@ -13,11 +13,14 @@ Conceptual model. Exact DDL, constraints, RLS policies and tests land in Step 3.
 | Role | Purpose | Notes |
 |---|---|---|
 | `vel_owner` | Owns schema, runs migrations | Never used by services |
-| `vel_api` | API runtime | NOSUPERUSER, NOBYPASSRLS; no UPDATE/DELETE on audit tables |
-| `vel_statuspage` | Status page service | SELECT only on `public_*` views |
+| `vel_api` | Tenant-scoped API requests | NOSUPERUSER, NOBYPASSRLS; read-only on audit tables |
+| `vel_system` | Background work (scheduler, worker gateway, dispatcher, maintenance) | Separate pool; no access to users/sessions/credentials/api_keys; cannot write `audit_log` (ADR-0014) |
+| `vel_statuspage` | Status page service | Column-level SELECT + public-only policies, no writes (implemented without views) |
 | `vel_audit_fn` | Owner of `audit_append()` SECURITY DEFINER | Only role that can INSERT into `audit_log` |
 | `vel_backup` | Logical backups | Read-only |
 Workers, browser-runner and agents have **no** DB role.
+
+Implemented in `/migrations` (Step 3). Differences from this conceptual model: composite `(tenant_id, id)` foreign keys on every tenant reference; `tenants` is protected by `id = vel_current_tenant()`; the audit hash formula is documented in `0007_audit_billing.sql` and mirrored by `api/internal/isolation/audit_test.go`.
 
 ## 3. ER overview (key tables)
 
