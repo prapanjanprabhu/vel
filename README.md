@@ -12,7 +12,8 @@ bash scripts/check.sh all         # fmt, vet, test, lint, gosec, govulncheck, gi
 bash scripts/gen-dev-secrets.sh   # local-only Postgres password (gitignored)
 docker compose -f deploy/compose/docker-compose.dev.yml up -d   # Postgres + Mailpit
 bash scripts/test-db.sh           # DB-backed tests: RLS isolation, audit chain, migrations
-cd api && go run ./cmd/api        # http://127.0.0.1:8080/healthz
+bash scripts/dev-bootstrap.sh      # migrate + role passwords + local api.env (gitignored)
+bash scripts/run-api-dev.sh        # API on http://127.0.0.1:8080 (see docs/auth-api.md)
 ```
 With GNU make installed, `make check`, `make up`, `make semgrep` wrap the same scripts.
 
