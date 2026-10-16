@@ -3,9 +3,14 @@ title = "Vel gitleaks config"
 [extend]
 useDefault = true
 
-[allowlist]
-description = "Documented non-secret fixtures"
+[[allowlists]]
+description = "Lockfiles contain hashes, not secrets"
 paths = [
   '''(^|/)go\.sum$''',
   '''(^|/)package-lock\.json$''',
 ]
+
+# The RFC 6238 test secret ("12345678901234567890") in base32. It is published in the RFC and used by unit tests.
+[[allowlists]]
+description = "RFC 6238 published TOTP test vector"
+regexes = ['''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''']
