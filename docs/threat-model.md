@@ -4,15 +4,15 @@ Method: STRIDE per component, then cross-cutting abuse cases. IDs (e.g. `API-T3`
 
 ## 0. Assets (ranked)
 1. Tenant isolation (any cross-tenant read/write is a company-ending event).
-2. Task-signing private keys (compromise = code execution path on customer servers, bounded by local allow-lists).
-3. Customer secrets: webhook URLs, bot tokens, synthetic-test credentials, API keys, agent tokens.
+2. Signing and encryption keys (envelope KEK, link HMAC keys, mTLS CA). Vel holds no credentials to customer servers and can run nothing on them, so no key here is a path to customer infrastructure.
+3. Customer secrets: webhook URLs, bot tokens, synthetic-test credentials, API keys, heartbeat tokens.
 4. Account credentials/sessions/passkeys.
 5. Audit log integrity.
 6. Platform availability and alert delivery.
 7. Our internal network (SSRF pivot target).
 
 ## 1. Trust boundaries
-Internet↔Caddy · Caddy↔app zone · API↔Postgres · API↔signer · API↔workers/runners (mTLS) · API↔agents (mTLS) · workers/runners↔targets (hostile) · agent↔customer host.
+Internet↔Caddy · Caddy↔app zone · API↔Postgres · API↔workers/runners (mTLS) · workers/runners↔targets (hostile). There is no agent boundary: nothing is installed on customer servers (ADR-0023).
 
 ## 2. STRIDE per component
 
@@ -46,7 +46,7 @@ Internet↔Caddy · Caddy↔app zone · API↔Postgres · API↔signer · API↔
 | API-I2 | Secrets in logs/errors | Typed `Secret` wrapper redacts on `String()/MarshalJSON`; log scrubber test; no request bodies logged |
 | API-D1 | Resource exhaustion (huge bodies, expensive queries) | Request size limits, pagination caps, query timeouts, per-tenant quotas |
 | API-E1 | Privilege escalation (member→admin) | Central deny-by-default RBAC middleware, permission matrix tests, role changes audited and require recent re-auth |
-| API-E2 | Compromised API process reads signing key | Key not on API host (signer, ADR-0006) |
+| API-E2 | Compromised API process reads key material | Keys are limited to what the API must hold (envelope KEK, link HMAC key, mTLS CA kept offline/separate); the API can run nothing on customer machines, so there is no remote-execution payoff; audit anchoring is external (ADR-0022) |
 
 ### 2.4 Postgres
 | ID | Threat | Mitigation |
@@ -76,17 +76,15 @@ Internet↔Caddy · Caddy↔app zone · API↔Postgres · API↔signer · API↔
 | SP-D1 | Traffic spike/DDoS on a status page | Cached rendered output (short TTL), service independent of API availability |
 | SP-E1 | Cookie/session sharing with app domain | Different registrable domain, no cookies set at all |
 
-### 2.7 Agent (Go v1, Rust later)
+### 2.7 Inbound webhooks (billing, optional future Healer deployment events)
 | ID | Threat | Mitigation |
 |---|---|---|
-| AGT-S1 | Stolen agent token/impersonation | Token stored hashed server-side; agent also holds mTLS client cert; enrollment token single-use, short expiry; revocation + rotation |
-| AGT-S2 | **Agent hijack via fake server (MITM)** | Agent pins server CA; verifies task signing key (pinned public keys, with rotation overlap) |
-| AGT-T1 | Task tampering/replay | Ed25519 signature over canonical bytes incl. tenant, agent_id, action, target, nonce, iat, exp; agent checks nonce uniqueness (persisted) and expiry ≤ 120 s |
-| AGT-E1 | Server (or attacker with API) escalates to arbitrary command | Only 4 action types compiled in; targets must exist in **local** config; no shell, args built from allow-listed fixed templates; server cannot add targets |
-| AGT-E2 | Agent runs as root and gets abused | Run as dedicated user; systemd restart via narrowly scoped polkit/sudoers snippet generated for only the allow-listed units; Docker restart via group/socket restricted — documented tradeoff (Docker socket ≈ root) with rootless/proxy guidance |
-| AGT-D1 | Auto-heal loop / flapping | Per-target circuit breaker (3/h), rate limit, global kill switch (local file + server flag) |
-| AGT-I1 | Metrics leak sensitive info (env vars, command lines) | Collect fixed metric set only; container names/health/restarts, not env or args |
-| AGT-T2 | Malicious update | Updates only after cosign signature + checksum verification against pinned identity |
+| WH-S1 | Forged webhook | Provider signature (billing) or Ed25519/HMAC signature (Healer events, if ever built) verified over the raw body before any parsing |
+| WH-T1 | Replay or reordering | Signed timestamp with a short tolerance window, idempotency keys, monotonic subscription state machine |
+| WH-E1 | Webhook used to make Vel act on a customer system | Not possible: events only annotate charts or change billing state; Vel never calls back into the sender to deploy, restart or scale |
+| WH-I1 | Cross-tenant event | Tenant is derived from the credential that signed the event, never from the payload |
+
+The Healer integration is deferred; its contract is documented in ADR-0023.
 
 ### 2.8 Browser runner
 | ID | Threat | Mitigation |
@@ -97,18 +95,10 @@ Internet↔Caddy · Caddy↔app zone · API↔Postgres · API↔signer · API↔
 | BR-D1 | Runaway scripts | Step count, per-step and total timeouts, memory cap, max concurrent runs per tenant |
 | BR-T1 | Step definition injection (arbitrary JS) | Declarative step format only (goto/click/fill/expect…); **no `evaluate` of user JS**; strict schema |
 
-### 2.9 Signer
+### 2.9 Audit log
 | ID | Threat | Mitigation |
 |---|---|---|
-| SIG-S1 | Unauthorized sign requests | mTLS client allow-list (API only), WireGuard-only listener |
-| SIG-T1 | Compromised API requests malicious but "valid" tasks | Blast radius = actions the customer allow-listed locally; independent counters in signer; optional human-approval token verified by signer; kill switch |
-| SIG-I1 | Key extraction | Key file encrypted at rest (sops/age), loaded into memory, host has no inbound public ports; rotation procedure with overlap window |
-| SIG-R1 | Unlogged signing | Every sign op appended to audit log via signed receipt |
-
-### 2.10 Audit log
-| ID | Threat | Mitigation |
-|---|---|---|
-| AUD-T1 | Rewrite history after the fact | Per-tenant SHA-256 chain, hourly Merkle root anchored to Bitcoin via OpenTimestamps; public verify page and CLI |
+| AUD-T1 | Rewrite history after the fact | Per-tenant SHA-256 chain, hourly Merkle root anchored to Bitcoin via OpenTimestamps; public verify page and CLI (ADR-0022, including its honest limits) |
 | AUD-I1 | PII in immutable log vs deletion rights | Payload encrypted with per-tenant key; tenant deletion destroys key (crypto-shredding); hashes remain verifiable (ADR-0007) |
 | AUD-D1 | Chain write contention | Per-tenant advisory lock inside insert function; expected rate low |
 
@@ -117,21 +107,20 @@ Internet↔Caddy · Caddy↔app zone · API↔Postgres · API↔signer · API↔
 | # | Abuse case | Attack path | Controls | Test (where) |
 |---|---|---|---|---|
 | A1 | **Account takeover** | Phishing, password reuse, session theft, recovery-code abuse | Passkeys first, TOTP, Argon2id, lockout, hashed single-use recovery codes, session rotation, alerts on new device/credential change, re-auth for sensitive actions | Step 4 |
-| A2 | **Tenant escape** | IDOR, missing tenant filter, RLS bypass, shared cache key, confused-deputy via status page/worker | RLS FORCE + NOBYPASSRLS, `SET LOCAL`, cache keys include tenant, tenant-isolation tests for every table/endpoint | Step 3, 18 |
+| A2 | **Tenant escape** | IDOR, missing tenant filter, RLS bypass, shared cache key, confused-deputy via status page/worker | RLS FORCE + NOBYPASSRLS, `SET LOCAL`, cache keys include tenant, tenant-isolation tests for every table/endpoint | Step 3, 17 |
 | A3 | **SSRF** | Monitor URL → 169.254.169.254, `::ffff:10.0.0.1`, DNS rebinding, redirects, decimal/octal IPs, `localhost.` tricks | Block list + resolve-once-connect-to-IP + redirect re-validation + caps; fuzz tests; same lib in worker, runner proxy, webhook sender, SSL/TCP checks | Step 5 |
-| A4 | **Agent hijack** | Steal token; MITM; replay signed task; swap target | See AGT-*; pinned keys; nonce store; local allow-list; short expiry | Step 13 |
+| A4 | **Webhook forgery and replay** | Forge a billing or deployment-event webhook, replay an old one, mix tenants | See WH-*; signature over raw body, timestamp window, idempotency, tenant from credential | Step 15 |
 | A5 | **Malicious monitor target** | Target returns gigabytes, never-ending stream, redirect loops, zip-bombs-like content, TLS weirdness, tries to exploit parser | Hard caps on size/time/redirects/headers; no content parsing beyond keyword scan on capped body; workers sandboxed, unprivileged, no secrets | Step 5, 6 |
-| A6 | **Browser check escape** | Chromium 0-day, malicious download, port-scan internal hosts | BR-* controls; egress proxy; ephemeral runner VM | Step 16 |
+| A6 | **Browser check escape** | Chromium 0-day, malicious download, port-scan internal hosts | BR-* controls; egress proxy; ephemeral runner VM | Step 14 |
 | A7 | **Status page defacement** | Stored XSS, compromised admin, domain takeover, cache poisoning | SP-* controls; sanitizer; separate domain/service/role; audit; admin MFA + re-auth for publish | Step 11 |
 | A8 | **Signed-link abuse** | Forwarded email link, replay, link prefetch by mail scanners auto-acknowledging, brute force | Link = HMAC/Ed25519-signed token with random id, bound to incident+action+recipient, single-use, short expiry; **GET shows confirmation page, POST performs action** (defeats prefetch); rate limit | Step 9 |
-| A9 | **Billing fraud** | Fake webhook, replay, plan downgrade/upgrade race, stolen cards, free-tier farming | Webhook signature verification, idempotency keys, server-side limit enforcement independent of client, provider fraud tools, per-IP/email signup throttling | Step 17 |
+| A9 | **Billing fraud** | Fake webhook, replay, plan downgrade/upgrade race, stolen cards, free-tier farming | Webhook signature verification, idempotency keys, server-side limit enforcement independent of client, provider fraud tools, per-IP/email signup throttling | Step 15 |
 | A10 | **Alert channel abuse** | Webhook channel pointed at internal service; spam via email alerts to third parties | SSRF-safe sender; recipient email verification; per-channel rate limits; per-tenant send caps | Step 8 |
-| A11 | **Scanner misuse** | Using Security Watch to port-scan others | Verified-ownership gate (DNS TXT / file), scans only verified hosts, rate-limited, re-verification, audit | Step 15 |
-| A12 | **Supply-chain compromise** | Malicious dependency, CI secret theft, poisoned agent update | Pinned deps/digests, scanners, signed commits, branch protection, cosign verify in agent updater, least-privilege CI tokens, no long-lived cloud creds in CI | Step 2, 13 |
-| A13 | **Insider/solo-dev key loss** | Laptop theft, lost age key | Hardware-key-protected signing/age keys where possible, offline backup of age key, documented rotation runbook | Step 19 |
+| A11 | **Scanner misuse** | Using Security Watch to port-scan others | Verified-ownership gate (DNS TXT / file), scans only verified hosts, rate-limited, re-verification, audit | Step 13 |
+| A12 | **Supply-chain compromise** | Malicious dependency, CI secret theft, poisoned container image | Pinned deps/digests, scanners, signed commits, branch protection, cosign-signed images and SBOMs, least-privilege CI tokens, no long-lived cloud creds in CI | Step 2, 17 |
+| A13 | **Insider/solo-dev key loss** | Laptop theft, lost age key | Hardware-key-protected signing/age keys where possible, offline backup of age key, documented rotation runbook | Step 18 |
 
 ## 4. Residual risks accepted for v1
 - Volumetric DDoS beyond provider protection.
-- Docker-socket access by the agent is effectively root on that host; documented with mitigations, customer opts in.
 - Single Postgres primary (RPO/RTO documented in runbook, backups tested).
-- Single signer host (outage disables auto-heal, not monitoring).
+- Public OpenTimestamps calendars and block explorers are third-party, free services; anchoring may lag or pause without affecting monitoring.

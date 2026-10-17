@@ -18,7 +18,7 @@ Conceptual model. Exact DDL, constraints, RLS policies and tests land in Step 3.
 | `vel_statuspage` | Status page service | Column-level SELECT + public-only policies, no writes (implemented without views) |
 | `vel_audit_fn` | Owner of `audit_append()` SECURITY DEFINER | Only role that can INSERT into `audit_log` |
 | `vel_backup` | Logical backups | Read-only |
-Workers, browser-runner and agents have **no** DB role.
+Workers and the browser-runner have **no** DB role. There are no customer-server agents (ADR-0023).
 
 Implemented in `/migrations` (Step 3). Differences from this conceptual model: composite `(tenant_id, id)` foreign keys on every tenant reference; `tenants` is protected by `id = vel_current_tenant()`; the audit hash formula is documented in `0007_audit_billing.sql` and mirrored by `api/internal/isolation/audit_test.go`.
 
@@ -51,9 +51,6 @@ erDiagram
   tenants ||--o{ status_pages : publishes
   status_pages ||--o{ status_page_components : shows
   status_pages ||--o{ custom_domains : served_on
-  tenants ||--o{ agents : enrolls
-  agents ||--o{ metric_samples : reports
-  agents ||--o{ autoheal_tasks : receives
   tenants ||--o{ synthetic_checks : defines
   synthetic_checks ||--o{ synthetic_runs : runs
   synthetic_checks ||--o{ synthetic_variables : uses
@@ -118,31 +115,23 @@ erDiagram
 | `custom_domains` | tenant_id, page_id, hostname (unique), verification_token, verified_at, last_checked_at |
 | `public_status_view`, `public_incident_view` | **views** granted to `vel_statuspage` only |
 
-### Agent, metrics, auto-heal (Step 13–14)
-| Table | Notes |
-|---|---|
-| `agents` | tenant_id, name, token_hash, cert_fingerprint, enrolled_at, last_seen_at, version, revoked_at |
-| `enrollment_tokens` | tenant_id, token_hash, expires_at, used_at |
-| `metric_samples` | **partitioned daily**; tenant_id, agent_id, at, cpu, mem, disk (per mount array), load1/5/15, net_rx/tx, containers JSONB |
-| `metric_rollups_5m` | downsampled, kept 90 d |
-| `autoheal_tasks` | tenant_id, agent_id, action ∈ 4 types, target, nonce, iat, exp, dry_run, approved_by, status, signature |
-| `autoheal_results` | task_id, outcome, detail (capped), agent_signature |
-| `signing_keys` | key_id, public_key, status ∈ active/retiring/revoked (public part only; private key lives with signer) |
+### Removed: agents, server metrics, auto-heal
+Migration 0006 created `agents`, `enrollment_tokens`, `metric_samples`, `metric_rollups_5m`, `autoheal_tasks`, `autoheal_results` and `signing_keys` for an earlier plan. Migration 0016 drops them: Vel does not collect server metrics or run anything on customer servers (ADR-0023).
 
-### Synthetic (Step 16)
+### Synthetic (Step 14)
 `synthetic_checks` (tenant_id, steps JSONB validated against schema, limits), `synthetic_variables` (name, value_enc, secret bool), `synthetic_runs` (partitioned; ok, timings, web-vitals, screenshot_object_key on failure).
 
-### Security watch (Step 15)
+### Security watch (Step 13)
 `watched_domains` (tenant_id, hostname, verification method/token, verified_at), `dns_snapshots`, `ct_findings`, `tls_grades`, `header_scans`, `port_snapshots`, `content_hashes`, `weekly_digests`.
 
 ### Audit (Step 12)
 | Table | Notes |
 |---|---|
 | `audit_log` | tenant_id, seq (per-tenant monotonic), at, actor_kind/id, action, resource, `payload_enc`, `prev_hash`, `entry_hash = SHA256(prev_hash ‖ canonical(entry))`, unique(tenant_id, seq). INSERT only via `audit_append()`. |
-| `audit_batches` | hour, merkle_root, leaf_count, ots_proof (global; not tenant-scoped) |
-| `audit_anchors` | batch → OpenTimestamps proof status |
+| `audit_batches` | hour, merkle_root, leaf_count, stored leaves, ots_proof, bitcoin_height (global; not tenant-scoped; immutable apart from the OTS columns). See ADR-0022. |
+| `audit_batch_tenants` | per batch and tenant: entry count, first/last seq and hash; lets verification detect later changes |
 
-### Billing and ops (Step 17)
+### Billing and ops (Step 15)
 `plans` (limits), `subscriptions` (tenant_id, provider ids, status), `billing_events` (provider_event_id **unique** → idempotency), `usage_counters`.
 
 ## 5. Retention (documented for the privacy requirement)
@@ -150,8 +139,6 @@ erDiagram
 |---|---|
 | check_results raw | 7 days |
 | check_rollups_hourly | 400 days |
-| metric_samples raw | 7 days |
-| metric_rollups_5m | 90 days |
 | synthetic_runs + screenshots | 30 days |
 | incidents, postmortems | until tenant deletion |
 | sessions | absolute 30 d / idle 7 d |
@@ -160,4 +147,4 @@ erDiagram
 | Tenant deletion | soft-delete 14 days → hard delete + key destruction; export available any time (JSON/zip) |
 
 ## 6. Partitioning
-Daily range partitions on `check_results`, `metric_samples`, `synthetic_runs`. A Go maintenance job (ADR-0012) pre-creates 3 days ahead and drops expired partitions (`DROP`, not `DELETE`). Partition parents carry the same RLS policies; tests assert new partitions inherit protection.
+Daily range partitions on `check_results` and `synthetic_runs`. A Go maintenance job (ADR-0012) pre-creates 3 days ahead and drops expired partitions (`DROP`, not `DELETE`). Partition parents carry the same RLS policies; tests assert new partitions inherit protection.

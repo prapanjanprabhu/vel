@@ -1,5 +1,7 @@
 # Vel — Repository Tree (target; created progressively from Step 2)
 
+There is deliberately no `/agent` directory: Vel installs nothing on customer servers (ADR-0023).
+
 ```
 vel/
 ├── README.md
@@ -14,8 +16,8 @@ vel/
 ├── api/                         # Go modular monolith
 │   ├── cmd/
 │   │   ├── api/                 # main HTTP API + scheduler
-│   │   ├── signer/              # Ed25519 task signer (separate host)
-│   │   ├── auditverify/         # public audit verify CLI
+│   │   ├── velaudit/            # offline audit verification CLI (Step 12)
+│   │   ├── velca/               # private CA for worker mTLS
 │   │   └── migrate/             # runs /migrations as vel_owner
 │   ├── internal/
 │   │   ├── safenet/             # SSRF-safe dialer/HTTP client (ADR-0009)
@@ -24,7 +26,6 @@ vel/
 │   │   ├── monitors/  checks/  scheduler/  quorum/
 │   │   ├── incidents/  oncall/  escalation/  signedlink/  postmortem/
 │   │   ├── alerting/            # email, telegram, slack, webhook
-│   │   ├── agentgw/  autoheal/  metrics/
 │   │   ├── watch/               # domain/DNS/TLS/CT/headers/ports/change
 │   │   ├── audit/  crypto/      # hash chain, merkle, envelope encryption
 │   │   ├── billing/
@@ -33,11 +34,6 @@ vel/
 ├── worker/                      # regional stateless worker (Go)
 │   ├── cmd/worker/
 │   ├── internal/
-│   └── go.mod
-├── agent/                       # v1 agent (Go); Rust rewrite later
-│   ├── cmd/agent/
-│   ├── internal/                # collectors, autoheal executor, verifier
-│   ├── PROTOCOL.md
 │   └── go.mod
 ├── browser-runner/              # Playwright runner + sandbox config
 │   ├── src/  schema/  Dockerfile  seccomp.json

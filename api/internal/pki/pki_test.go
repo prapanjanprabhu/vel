@@ -85,7 +85,7 @@ func TestWorkerIdentityRejectsForeignCertificates(t *testing.T) {
 	}
 	good, _ := ca.IssueWorker("us", "w1", time.Hour, now)
 	c := parse(t, good.CertPEM)
-	for _, uri := range []string{"vel://worker/us", "vel://worker/us/w1/extra", "vel://agent/us/w1", "http://worker/us/w1", "vel://worker/US/w1", "vel://worker/us/w1?x=1", "vel://u@worker/us/w1"} {
+	for _, uri := range []string{"vel://worker/us", "vel://worker/us/w1/extra", "vel://other/us/w1", "http://worker/us/w1", "vel://worker/US/w1", "vel://worker/us/w1?x=1", "vel://u@worker/us/w1"} {
 		u, _ := url.Parse(uri)
 		c2 := *c
 		c2.URIs = []*url.URL{u}

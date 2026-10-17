@@ -1,4 +1,4 @@
-// Package pki is a minimal private certificate authority for worker (and later agent) mutual TLS.
+// Package pki is a minimal private certificate authority for worker mutual TLS.
 //
 // Identity lives in a URI SAN: vel://worker/<region>/<name>. The gateway derives a worker's region from the
 // verified certificate and nothing else. Certificates are short-lived (default 30 days) and ECDSA P-256;

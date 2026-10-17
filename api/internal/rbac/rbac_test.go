@@ -20,10 +20,10 @@ func TestMatrix(t *testing.T) {
 		{rbac.Member, rbac.IncidentWrite, true},
 		{rbac.Member, rbac.APIKeyManage, false},
 		{rbac.Member, rbac.MemberManage, false},
-		{rbac.Member, rbac.AutoHealRun, false},
+		{rbac.Member, rbac.AuditRead, false},
 		{rbac.Admin, rbac.APIKeyManage, true},
 		{rbac.Admin, rbac.MemberManage, true},
-		{rbac.Admin, rbac.AutoHealRun, true},
+		{rbac.Admin, rbac.AuditRead, true},
 		{rbac.Admin, rbac.BillingManage, false},
 		{rbac.Admin, rbac.TenantDelete, false},
 		{rbac.Owner, rbac.BillingManage, true},
@@ -60,7 +60,7 @@ func TestRolesAreStrictlyNested(t *testing.T) {
 	all := []rbac.Permission{
 		rbac.MonitorRead, rbac.MonitorWrite, rbac.IncidentRead, rbac.IncidentWrite, rbac.StatusPageRead,
 		rbac.StatusPageWrite, rbac.AlertRead, rbac.AlertWrite, rbac.OnCallRead, rbac.OnCallWrite,
-		rbac.AgentRead, rbac.AgentWrite, rbac.AutoHealRun, rbac.MemberRead, rbac.MemberManage,
+		rbac.MemberRead, rbac.MemberManage,
 		rbac.APIKeyManage, rbac.AuditRead, rbac.BillingManage, rbac.TenantDelete,
 	}
 	for i := 1; i < len(order); i++ {

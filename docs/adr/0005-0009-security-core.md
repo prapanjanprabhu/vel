@@ -4,15 +4,13 @@ Status: Accepted
 - **Consequences:** Instant revocation, no JWT pitfalls. Needs DB lookup per request (cacheable, small).
 - **Verify:** go-webauthn API surface at pinned version (flagged in Step 4).
 
-# ADR-0006: Task signing in a separate signer; Ed25519
-Status: Accepted
-- **Context:** Requirement: signing keys never on the public API host.
-- **Decision:** `signer` is a small Go service (`/api/cmd/signer`) on a separate private host reachable only over WireGuard + mTLS from the API. It holds Ed25519 private keys (sops/age-encrypted at rest), keeps its own per-target counters, and signs canonical task bytes: `v1|tenant|agent|action|target|nonce|iat|exp`. Agents pin public keys by `key_id` with rotation overlap.
-- **Consequences:** API compromise cannot extract keys or sign arbitrary data outside policy; it can still *request* valid tasks, bounded by agent-local allow-lists, rate limits, optional approval and kill switch.
-- **Rejected:** Keys in API env/DB; cloud KMS (cost, vendor lock-in) — HSM/YubiKey is an optional later hardening.
+# ADR-0006: Task signing in a separate signer; Ed25519 — SUPERSEDED by ADR-0023
+Status: Superseded (2026-10-17)
+- **Why:** The signer existed to authorise remote actions on customer servers. Vel has no customer-server agent and no remote remediation, so there is nothing to sign and the service is not built.
+- **What remains:** Ed25519 is still the choice for any future signed, security-sensitive message (for example verifying Healer deployment-event webhooks, if that optional integration is ever built). Incident acknowledge/resolve links use HMAC-SHA256 with a dedicated key (ADR-0019). The audit log is anchored outside Vel (ADR-0022).
 
 # ADR-0007: Audit log — per-tenant hash chain, global Merkle batches, OpenTimestamps, crypto-shredding
-Status: Accepted
+Status: Accepted; implemented as described in ADR-0022 (which supersedes the Merkle details here: one global tree of every entry per hour, not of chain heads)
 - **Decision:** `audit_append()` (SECURITY DEFINER) takes a per-tenant advisory lock, computes `entry_hash = SHA256(prev_hash ‖ canonical_json)`, inserts. App roles have no UPDATE/DELETE/TRUNCATE. Hourly job builds a Merkle tree over each tenant's latest chain head and anchors the root via OpenTimestamps. Public verify page and CLI accept an entry plus inclusion proof.
 - **Privacy:** Entry payload is encrypted with the tenant DEK; the hash covers the ciphertext. Tenant deletion destroys the DEK; the chain stays verifiable but content is unrecoverable.
 - **Honest limits:** Tamper-*evident*, not tamper-proof: the DB owner can rewrite history, but cannot do so without breaking anchored roots after anchoring (~hours of Bitcoin confirmation lag).

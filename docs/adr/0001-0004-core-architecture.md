@@ -1,7 +1,7 @@
 # ADR-0001: Modular monolith API plus stateless regional workers
 Status: Accepted
 - **Context:** Solo developer; boring technology; 5k-monitor scale.
-- **Decision:** One Go API binary with internal packages per module (auth, monitors, incidents, alerting, oncall, audit, agentgw, billing). Scheduler runs inside the API. Workers are separate, stateless binaries per region.
+- **Decision:** One Go API binary with internal packages per module (auth, monitors, incidents, alerting, oncall, audit, billing). Scheduler runs inside the API. Workers are separate, stateless binaries per region.
 - **Consequences:** One deploy unit, simple transactions, easy refactor to services later. Package boundaries enforced by `internal/` and an import-lint rule (no cross-module DB table access).
 - **Rejected:** Microservices (operational cost), serverless (cold starts, cost opacity).
 
