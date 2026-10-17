@@ -212,3 +212,38 @@ export interface EscalationPolicy {
   name: string;
   steps: EscalationStep[];
 }
+
+export interface StatusComponent {
+  id: string;
+  monitor_id: string;
+  display_name: string;
+  position: number;
+}
+
+export interface StatusDomain {
+  id: string;
+  hostname: string;
+  verified: boolean;
+  verified_at: string | null;
+  last_checked_at: string | null;
+  verification?: { record_type: string; name: string; value: string };
+}
+
+export interface StatusPage {
+  id: string;
+  slug: string;
+  title: string;
+  is_public: boolean;
+  created_at: string;
+  components: StatusComponent[];
+  domains: StatusDomain[];
+}
+
+export interface PublicUpdate {
+  id: string;
+  incident_id: string;
+  status: "investigating" | "identified" | "monitoring" | "resolved";
+  headline: string;
+  body: string;
+  published_at: string;
+}

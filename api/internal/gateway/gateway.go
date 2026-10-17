@@ -24,8 +24,8 @@ import (
 
 	"github.com/vel-app/vel/api/internal/jobs"
 	"github.com/vel-app/vel/api/internal/pki"
-	"github.com/vel-app/vel/api/internal/ratelimit"
 	"github.com/vel-app/vel/pkg/httpsec"
+	"github.com/vel-app/vel/pkg/ratelimit"
 	"github.com/vel-app/vel/pkg/workerapi"
 )
 

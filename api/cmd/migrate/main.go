@@ -11,8 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/vel-app/vel/api/internal/dbmigrate"
 	"github.com/vel-app/vel/migrations"
+	"github.com/vel-app/vel/migrations/dbmigrate"
 )
 
 func main() {

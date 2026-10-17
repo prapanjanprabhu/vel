@@ -47,6 +47,10 @@ type API struct {
 	// links issued before a rotation.
 	LinkKey         []byte
 	LinkKeyPrevious [][]byte
+
+	// StatusPageHost is the shared public status host (VEL_STATUSPAGE_HOST). It and the app host can never be
+	// claimed as customer custom domains.
+	StatusPageHost string
 }
 
 // SchedulerEnabled reports whether this process should run the scheduler and worker gateway.
@@ -106,6 +110,7 @@ func LoadAPI(e Env) (*API, error) {
 	if v := e.Getenv("VEL_RP_ID"); v != "" {
 		cfg.Auth.RPID = v
 	}
+	cfg.StatusPageHost = strings.ToLower(strings.TrimSpace(e.Getenv("VEL_STATUSPAGE_HOST")))
 	cfg.Auth.InsecureCookies = e.Getenv("VEL_INSECURE_COOKIES") == "1"
 	if !cfg.Auth.InsecureCookies && u.Scheme != "https" {
 		return nil, errors.New("VEL_BASE_ORIGIN must use https")

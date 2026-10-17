@@ -10,7 +10,7 @@ import (
 	"net/netip"
 
 	"github.com/vel-app/vel/api/internal/auth"
-	"github.com/vel-app/vel/api/internal/ratelimit"
+	"github.com/vel-app/vel/pkg/ratelimit"
 )
 
 var page = template.Must(template.New("page").Parse(`<!doctype html>

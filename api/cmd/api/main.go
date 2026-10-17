@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"sync"
@@ -30,7 +31,9 @@ import (
 	"github.com/vel-app/vel/api/internal/monitors"
 	"github.com/vel-app/vel/api/internal/oncall"
 	"github.com/vel-app/vel/api/internal/postmortem"
+	"github.com/vel-app/vel/api/internal/rollup"
 	"github.com/vel-app/vel/api/internal/scheduler"
+	"github.com/vel-app/vel/api/internal/statuspages"
 	"github.com/vel-app/vel/pkg/buildinfo"
 	"github.com/vel-app/vel/pkg/httpsec"
 	"github.com/vel-app/vel/pkg/safenet"
@@ -56,6 +59,18 @@ func newHandler(register ...func(*http.ServeMux)) http.Handler {
 		httpsec.NoStore(),
 		httpsec.MaxBody(maxRequestBody),
 	)
+}
+
+// reservedHosts lists hostnames customers may not claim as custom domains: the app itself and the shared status host.
+func reservedHosts(baseOrigin, statusHost string) []string {
+	var out []string
+	if u, err := url.Parse(baseOrigin); err == nil && u.Hostname() != "" {
+		out = append(out, u.Hostname())
+	}
+	if statusHost != "" {
+		out = append(out, statusHost)
+	}
+	return out
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -109,8 +124,11 @@ func main() {
 	oncallHandler := oncall.NewHandler(oncall.NewService(pool), authServer)
 	escalationHandler := escalation.NewHandler(escalation.NewService(pool), authServer)
 	postmortemHandler := postmortem.NewHandler(postmortem.NewService(pool), authServer)
+	statusPages := statuspages.NewService(pool)
+	statusPages.SetReservedHosts(reservedHosts(cfg.Auth.BaseOrigin, cfg.StatusPageHost)...)
+	statusPageHandler := statuspages.NewHandler(statusPages, authServer)
 	routes := []func(*http.ServeMux){authServer.Routes, monitorHandler.Routes, incidentHandler.Routes, maintenanceHandler.Routes, alertHandler.Routes,
-		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes}
+		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes, statusPageHandler.Routes}
 
 	errs := make(chan error, 2)
 	var wg sync.WaitGroup
@@ -137,6 +155,8 @@ func main() {
 		processor := incidents.NewProcessor(sysPool, log)
 		dispatcher := alerting.NewDispatcher(sysPool, cfg.Keyring, &send.Dispatch{HTTP: send.NewHTTPSender(safenet.NewDialer()), Email: mailer}, cfg.Auth.BaseOrigin, log)
 		engine := escalation.NewEngine(sysPool, log)
+		rollups := rollup.NewService(sysPool)
+		domainCheck := statuspages.NewRechecker(sysPool, nil, log)
 		signer, err := links.NewSigner(cfg.LinkKey, cfg.LinkKeyPrevious...)
 		if err != nil {
 			log.Error("link signing key", "err", err)
@@ -147,6 +167,8 @@ func main() {
 		routes = append(routes, heartbeat.NewHandler(hb, cfg.Auth.TrustedProxies, log).Routes, links.NewHandler(linkSvc, cfg.Auth.TrustedProxies, log).Routes)
 		go scheduler.New(store, log,
 			scheduler.Task{Name: "heartbeat-sweep", Every: 10 * time.Second, Run: func(ctx context.Context) error { _, err := hb.Sweep(ctx); return err }},
+			scheduler.Task{Name: "rollup", Every: time.Minute, Run: func(ctx context.Context) error { _, err := rollups.Run(ctx); return err }},
+			scheduler.Task{Name: "domain-recheck", Every: time.Hour, Run: func(ctx context.Context) error { _, _, err := domainCheck.Run(ctx, 50); return err }},
 			scheduler.Task{Name: "escalation", Every: 5 * time.Second, Run: func(ctx context.Context) error { _, err := engine.Run(ctx); return err }},
 			scheduler.Task{Name: "alert-fanout", Every: 2 * time.Second, Run: func(ctx context.Context) error { _, err := dispatcher.Fanout(ctx); return err }},
 			scheduler.Task{Name: "alert-deliver", Every: 2 * time.Second, Run: func(ctx context.Context) error { _, _, _, err := dispatcher.Deliver(ctx); return err }},

@@ -23,8 +23,9 @@ rolepw() { [ -f "$SECRETS/$1" ] || head -c 24 /dev/urandom | base64 | tr -d '/+=
 
 api_pw="$(rolepw vel_api_password)"
 sys_pw="$(rolepw vel_system_password)"
+sp_pw="$(rolepw vel_statuspage_password)"
 "${COMPOSE[@]}" exec -T postgres psql -q -U vel_owner -d vel -v ON_ERROR_STOP=1 \
-  -c "ALTER ROLE vel_api LOGIN PASSWORD '${api_pw}'" -c "ALTER ROLE vel_system LOGIN PASSWORD '${sys_pw}'"
+  -c "ALTER ROLE vel_api LOGIN PASSWORD '${api_pw}'" -c "ALTER ROLE vel_system LOGIN PASSWORD '${sys_pw}'" -c "ALTER ROLE vel_statuspage LOGIN PASSWORD '${sp_pw}'"
 
 # Private CA, gateway certificate, one worker per region (registered in the workers table).
 PKI="$SECRETS/pki"
@@ -55,5 +56,12 @@ VEL_SMTP_ADDR=127.0.0.1:1025
 VEL_SMTP_FROM="Vel Alerts <alerts@vel.localhost>"
 VEL_SMTP_TLS=none
 VEL_LINK_KEY=$(secret link_key 32)
+VEL_STATUSPAGE_HOST=status.localhost
 ENV
-echo "ready: bash scripts/run-api-dev.sh   and in another terminal   bash scripts/run-workers-dev.sh"
+
+cat > "$SECRETS/statuspage.env" <<ENV
+VEL_STATUSPAGE_DSN=postgres://vel_statuspage:${sp_pw}@127.0.0.1:5432/vel?sslmode=disable
+VEL_STATUSPAGE_HOST=status.localhost
+VEL_STATUSPAGE_ADDR=127.0.0.1:8081
+ENV
+echo "ready: bash scripts/run-api-dev.sh, bash scripts/run-workers-dev.sh, bash scripts/run-statuspage-dev.sh (http://status.localhost:8081/<slug>)"

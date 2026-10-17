@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -21,7 +22,6 @@ import (
 	"github.com/vel-app/vel/api/internal/alerting"
 	"github.com/vel-app/vel/api/internal/alerting/send"
 	"github.com/vel-app/vel/api/internal/auth"
-	"github.com/vel-app/vel/api/internal/dbtest"
 	"github.com/vel-app/vel/api/internal/envelope"
 	"github.com/vel-app/vel/api/internal/escalation"
 	"github.com/vel-app/vel/api/internal/heartbeat"
@@ -32,6 +32,8 @@ import (
 	"github.com/vel-app/vel/api/internal/monitors"
 	"github.com/vel-app/vel/api/internal/oncall"
 	"github.com/vel-app/vel/api/internal/postmortem"
+	"github.com/vel-app/vel/api/internal/statuspages"
+	"github.com/vel-app/vel/migrations/dbtest"
 )
 
 // Origin is the configured browser origin.
@@ -69,7 +71,42 @@ type Harness struct {
 	Engine    *escalation.Engine
 	Links     *links.Service
 	Ring      *envelope.Keyring
+	DNS       *FakeResolver
 	n         atomic.Int32
+}
+
+// FakeResolver answers TXT lookups from a table, so tests can publish and remove DNS proofs.
+type FakeResolver struct {
+	mu      sync.Mutex
+	records map[string][]string
+	Err     error // returned for every lookup when set (simulates a DNS outage)
+}
+
+// Set publishes TXT values for a name; no values removes the name (NXDOMAIN).
+func (f *FakeResolver) Set(name string, values ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.records == nil {
+		f.records = map[string][]string{}
+	}
+	if len(values) == 0 {
+		delete(f.records, name)
+		return
+	}
+	f.records[name] = values
+}
+
+// LookupTXT implements statuspages.TXTResolver.
+func (f *FakeResolver) LookupTXT(_ context.Context, name string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Err != nil {
+		return nil, f.Err
+	}
+	if v, ok := f.records[name]; ok {
+		return v, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
 }
 
 // SentMessage is one call to the fake sender.
@@ -168,6 +205,12 @@ func New(t *testing.T) *Harness {
 	pmSvc := postmortem.NewService(env.API)
 	pmSvc.SetClock(clock.Now)
 
+	dns := &FakeResolver{}
+	spSvc := statuspages.NewService(env.API)
+	spSvc.SetClock(clock.Now)
+	spSvc.SetResolver(dns)
+	spSvc.SetReservedHosts("app.example.test", "status.example.test")
+
 	mux := http.NewServeMux()
 	srv.Routes(mux)
 	monitors.NewHandler(monitors.NewService(env.API, nil), srv).Routes(mux)
@@ -179,8 +222,9 @@ func New(t *testing.T) *Harness {
 	escalation.NewHandler(escalation.NewService(env.API), srv).Routes(mux)
 	postmortem.NewHandler(pmSvc, srv).Routes(mux)
 	links.NewHandler(linkSvc, nil, log).Routes(mux)
+	statuspages.NewHandler(spSvc, srv).Routes(mux)
 
-	return &Harness{T: t, Env: env, Handler: mux, Clock: clock, Heartbeat: hb, Processor: proc, Incidents: incSvc, Jobs: js, Maint: maint, Alerting: alertSvc, Dispatch: disp, Sender: fake, Engine: engine, Links: linkSvc, Ring: ring}
+	return &Harness{T: t, Env: env, Handler: mux, Clock: clock, Heartbeat: hb, Processor: proc, Incidents: incSvc, Jobs: js, Maint: maint, Alerting: alertSvc, Dispatch: disp, Sender: fake, Engine: engine, Links: linkSvc, Ring: ring, DNS: dns}
 }
 
 // Client is an HTTP client bound to one identity.

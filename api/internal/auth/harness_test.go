@@ -18,8 +18,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/vel-app/vel/api/internal/auth"
-	"github.com/vel-app/vel/api/internal/dbtest"
 	"github.com/vel-app/vel/api/internal/envelope"
+	"github.com/vel-app/vel/migrations/dbtest"
 )
 
 const (

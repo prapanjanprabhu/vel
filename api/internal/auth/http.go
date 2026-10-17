@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -14,9 +13,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/vel-app/vel/api/internal/ratelimit"
 	"github.com/vel-app/vel/api/internal/rbac"
 	"github.com/vel-app/vel/pkg/httpsec"
+	"github.com/vel-app/vel/pkg/ratelimit"
 )
 
 const (
@@ -123,41 +122,8 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	return nil
 }
 
-// ClientIP returns the caller's address. X-Forwarded-For is honoured only when the immediate peer is a
-// configured trusted proxy, and then the right-most address that is not itself a trusted proxy wins
-// (entries further left are attacker-controlled).
-func ClientIP(r *http.Request, trusted []netip.Prefix) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	peer, err := netip.ParseAddr(host)
-	if err != nil {
-		return host
-	}
-	isTrusted := func(a netip.Addr) bool {
-		for _, p := range trusted {
-			if p.Contains(a.Unmap()) {
-				return true
-			}
-		}
-		return false
-	}
-	if !isTrusted(peer) {
-		return peer.Unmap().String()
-	}
-	parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-	for i := len(parts) - 1; i >= 0; i-- {
-		a, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
-		if err != nil {
-			continue
-		}
-		if !isTrusted(a) || i == 0 {
-			return a.Unmap().String()
-		}
-	}
-	return peer.Unmap().String()
-}
+// ClientIP returns the caller address; see httpsec.ClientIP for the proxy-trust rules.
+func ClientIP(r *http.Request, trusted []netip.Prefix) string { return httpsec.ClientIP(r, trusted) }
 
 func (s *Server) meta(r *http.Request) Meta {
 	return Meta{IP: ClientIP(r, s.cfg.TrustedProxies), UserAgent: r.UserAgent()}
