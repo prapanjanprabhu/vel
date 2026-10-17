@@ -66,6 +66,33 @@ jobs:
         working-directory: api
         run: CGO_ENABLED=1 go test -race -count=1 ./...
 
+  web:
+    name: dashboard (lint, typecheck, tests, static export, CSP check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install (lockfile only, no lifecycle scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test
+      - name: Static export
+        run: npm run build
+      - name: Typecheck (needs the types Next generates during the build)
+        run: npm run typecheck
+      - name: Export must satisfy the strict CSP (no inline scripts or styles)
+        run: npm run check:export
+
   docker-build:
     runs-on: ubuntu-latest
     timeout-minutes: 15

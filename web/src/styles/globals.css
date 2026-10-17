@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+:root { color-scheme: light dark; }
+body { @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100; }
+a { @apply text-indigo-700 underline-offset-2 hover:underline dark:text-indigo-300; }
+:focus-visible { @apply outline-2 outline-offset-2 outline-indigo-500; }

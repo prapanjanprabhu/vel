@@ -1,0 +1,214 @@
+// Shapes of the Vel API v1 responses used by the dashboard. They mirror the Go structs (see docs/*-api.md).
+
+export type Role = "owner" | "admin" | "member" | "viewer";
+export type Severity = "minor" | "major" | "critical";
+export type IncidentState = "open" | "acknowledged" | "mitigated" | "resolved";
+
+export interface Membership {
+  tenant_id: string;
+  name: string;
+  role: Role;
+}
+
+export interface Profile {
+  email: string;
+  memberships: Membership[];
+  totp_enabled: boolean;
+  passkeys: number;
+}
+
+export interface Me {
+  kind: "session";
+  user_id: string;
+  profile: Profile;
+  tenant_id: string | null;
+  role: Role;
+  csrf_token: string;
+  fresh: boolean;
+}
+
+export interface MonitorState {
+  status: string;
+  since: string;
+}
+
+export interface Monitor {
+  id: string;
+  name: string;
+  type: "http" | "keyword" | "ssl" | "tcp" | "heartbeat";
+  target: string;
+  interval_s: number;
+  timeout_s: number;
+  config: Record<string, unknown>;
+  regions: string[];
+  paused: boolean;
+  created_at: string;
+  updated_at: string;
+  state?: MonitorState;
+  last_ping_at?: string;
+  ping_token?: string;
+}
+
+export interface CheckResult {
+  checked_at: string;
+  region: string;
+  ok: boolean;
+  status_code: number | null;
+  latency_ms: number | null;
+  ttfb_ms: number | null;
+  error_class: string | null;
+  cert_not_after: string | null;
+}
+
+export interface RegionUptime {
+  region: string;
+  checks: number;
+  ok: number;
+}
+
+export interface Uptime {
+  hours: number;
+  checks: number;
+  ok: number;
+  uptime_pct: number | null;
+  avg_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  by_region: RegionUptime[];
+}
+
+export interface Incident {
+  id: string;
+  monitor_id: string | null;
+  title: string;
+  severity: Severity;
+  state: IncidentState;
+  source: "monitor" | "manual";
+  owner_user_id: string | null;
+  opened_at: string;
+  acknowledged_at: string | null;
+  mitigated_at: string | null;
+  resolved_at: string | null;
+}
+
+export interface IncidentEvent {
+  id: string;
+  at: string;
+  actor_kind: "user" | "api" | "link" | "system";
+  actor_id: string | null;
+  kind: string;
+  body: string;
+}
+
+export interface IncidentDetail extends Incident {
+  events: IncidentEvent[];
+}
+
+export interface Postmortem {
+  incident_id: string;
+  draft: string;
+  root_cause: string;
+  impact: string;
+  action_items: { title: string; owner_user_id?: string; due_date?: string; done: boolean }[];
+  published: boolean;
+  updated_at: string;
+}
+
+export interface Member {
+  user_id: string;
+  email: string;
+  role: Role;
+}
+
+export interface ApiKey {
+  id: string;
+  name: string;
+  prefix: string;
+  role: Role;
+  scopes: string[];
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface Passkey {
+  id: string;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface Channel {
+  id: string;
+  name: string;
+  kind: "email" | "telegram" | "slack" | "webhook";
+  summary: string;
+  verified: boolean;
+  verified_at: string | null;
+  created_at: string;
+  signing_secret?: string;
+}
+
+export interface AlertRoute {
+  id: string;
+  monitor_id: string | null;
+  channel_id: string | null;
+  policy_id: string | null;
+  min_severity: Severity;
+}
+
+export interface Delivery {
+  id: string;
+  incident_id: string | null;
+  channel_id: string;
+  kind: string;
+  status: "pending" | "sent" | "failed" | "suppressed";
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface MaintenanceWindow {
+  id: string;
+  name: string;
+  starts_at: string;
+  ends_at: string;
+  recurrence: "none" | "weekly";
+  suppress_alerts: boolean;
+  monitor_ids: string[];
+  active: boolean;
+  created_at: string;
+}
+
+export interface Person {
+  user_id: string;
+  email: string;
+}
+
+export interface Schedule {
+  id: string;
+  name: string;
+  time_zone: string;
+  rotation: { start_at: string; shift_hours: number; handoff_time: string; members: Person[] } | null;
+  overrides: { id: string; user_id: string; starts_at: string; ends_at: string }[];
+  on_call: { user_id: string | null; source?: "rotation" | "override"; until?: string };
+}
+
+export interface Shift {
+  user_id: string;
+  start: string;
+  end: string;
+}
+
+export interface EscalationStep {
+  target_kind: "schedule" | "user" | "channel";
+  target_id: string;
+  wait_minutes: number;
+}
+
+export interface EscalationPolicy {
+  id: string;
+  name: string;
+  steps: EscalationStep[];
+}
