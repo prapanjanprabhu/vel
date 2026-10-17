@@ -7,7 +7,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$ROOT/.tools/bin:$PATH"
-MODULES=(pkg migrations api worker agent statuspage)
+MODULES=(pkg migrations api worker statuspage)
 cmd="${1:-all}"
 
 each() { for m in "${MODULES[@]}"; do echo "--> $m: $*"; (cd "$ROOT/$m" && "$@"); done; }

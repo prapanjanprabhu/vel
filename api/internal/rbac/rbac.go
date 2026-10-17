@@ -26,9 +26,6 @@ const (
 	AlertWrite      Permission = "alert:write"
 	OnCallRead      Permission = "oncall:read"
 	OnCallWrite     Permission = "oncall:write"
-	AgentRead       Permission = "agent:read"
-	AgentWrite      Permission = "agent:write"
-	AutoHealRun     Permission = "autoheal:run"
 	MemberRead      Permission = "member:read"
 	MemberManage    Permission = "member:manage"
 	APIKeyManage    Permission = "apikey:manage"
@@ -38,15 +35,15 @@ const (
 )
 
 var viewer = []Permission{
-	MonitorRead, IncidentRead, StatusPageRead, AlertRead, OnCallRead, AgentRead, MemberRead,
+	MonitorRead, IncidentRead, StatusPageRead, AlertRead, OnCallRead, MemberRead,
 }
 
 var member = append(append([]Permission{}, viewer...),
-	MonitorWrite, IncidentWrite, StatusPageWrite, AlertWrite, OnCallWrite, AgentWrite,
+	MonitorWrite, IncidentWrite, StatusPageWrite, AlertWrite, OnCallWrite,
 )
 
 var admin = append(append([]Permission{}, member...),
-	MemberManage, APIKeyManage, AuditRead, AutoHealRun,
+	MemberManage, APIKeyManage, AuditRead,
 )
 
 var owner = append(append([]Permission{}, admin...),

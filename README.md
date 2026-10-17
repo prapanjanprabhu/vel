@@ -1,6 +1,6 @@
 # Vel
 
-Security-first reliability platform: uptime monitoring, status pages, incident management, server metrics, synthetic checks, security watch and safe auto-heal. See `docs/` for the threat model, architecture, data model and ADRs.
+Security-first reliability platform: external uptime monitoring, status pages, incident management and on-call, synthetic browser checks, and domain and website security watch. Vel runs checks from outside and installs nothing on customer servers (see `docs/adr/0023-product-boundary-healer.md`). See `docs/` for the threat model, architecture, data model and ADRs.
 
 ## Prerequisites
 Go (version pinned in `go.work`), Docker, Git Bash (Windows) or any POSIX shell, Python 3.12 (for pre-commit/semgrep).
@@ -18,7 +18,7 @@ bash scripts/run-api-dev.sh        # API on http://127.0.0.1:8080 (see docs/auth
 With GNU make installed, `make check`, `make up`, `make semgrep` wrap the same scripts.
 
 ## Layout
-`pkg/` shared Go module (safenet, httpsec, buildinfo) used by api, worker, agent and statuspage. Other directories are described in `docs/repo-tree.md`.
+`pkg/` shared Go module (safenet, httpsec, buildinfo) used by api, worker and statuspage. Other directories are described in `docs/repo-tree.md`.
 
 ## Rules enforced in CI
 - Pinned GitHub Actions (commit SHAs), base images (digests), tool versions.

@@ -151,7 +151,7 @@ func qident(name string) string { return pgx.Identifier{name}.Sanitize() }
 // ---- schema-level guarantees ---------------------------------------------------------------
 
 var globalNoRLS = map[string]bool{
-	"plans": true, "regions": true, "signing_keys": true, "audit_batches": true,
+	"plans": true, "regions": true, "audit_batches": true,
 	"billing_events": true, "schema_migrations": true, "auth_challenges": true, "workers": true,
 }
 var userScoped = map[string]bool{

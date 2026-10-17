@@ -266,7 +266,7 @@ func (s *Store) Prune(ctx context.Context) (int64, error) {
 
 // Maintain keeps daily partitions available and drops expired ones (ADR-0012).
 func (s *Store) Maintain(ctx context.Context) error {
-	retention := map[string]int{"check_results": 7, "metric_samples": 7, "synthetic_runs": 30}
+	retention := map[string]int{"check_results": 7, "synthetic_runs": 30}
 	for table, keep := range retention {
 		if _, err := s.pool.Exec(ctx, `SELECT vel_ensure_daily_partitions($1, ($2::timestamptz AT TIME ZONE 'UTC')::date - 1, ($2::timestamptz AT TIME ZONE 'UTC')::date + 3)`, table, s.now()); err != nil {
 			return fmt.Errorf("ensure partitions %s: %w", table, err)

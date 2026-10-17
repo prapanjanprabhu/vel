@@ -1,7 +1,6 @@
 go 1.27.2
 
 use (
-	./agent
 	./api
 	./migrations
 	./pkg

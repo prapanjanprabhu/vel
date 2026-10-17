@@ -13,7 +13,6 @@ COPY pkg ./pkg
 COPY migrations ./migrations
 COPY api ./api
 COPY worker ./worker
-COPY agent ./agent
 COPY statuspage ./statuspage
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 RUN cd ${MODULE} && go build \
