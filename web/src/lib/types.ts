@@ -247,3 +247,22 @@ export interface PublicUpdate {
   body: string;
   published_at: string;
 }
+
+export interface AuditEntry {
+  tenant_id: string;
+  seq: number;
+  at: string;
+  actor_kind: string;
+  actor_id: string;
+  action: string;
+  resource: string;
+  entry_hash: string;
+}
+
+export interface AuditReport {
+  ok: boolean;
+  entries: number;
+  head: { seq: number; hash: string };
+  problem?: { seq: number; reason: string };
+  anchors: { hours_checked: number; hours_anchored_in_bitcoin: number; issues: { hour: string; kind: string; detail: string }[] };
+}

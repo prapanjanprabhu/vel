@@ -158,3 +158,33 @@ func TestSMTPConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditAnchoringConfig(t *testing.T) {
+	v := good()
+	cfg, err := config.LoadAPI(env(v, nil))
+	if err != nil || len(cfg.AuditCalendars) != 0 || cfg.AuditBitcoinAPI != "https://blockstream.info" {
+		t.Fatalf("defaults: %+v %v", cfg, err)
+	}
+	v["VEL_AUDIT_CALENDARS"] = "https://alice.btc.calendar.opentimestamps.org/, https://bob.btc.calendar.opentimestamps.org"
+	v["VEL_AUDIT_BITCOIN_API"] = "off"
+	cfg, err = config.LoadAPI(env(v, nil))
+	if err != nil || len(cfg.AuditCalendars) != 2 || cfg.AuditCalendars[0] != "https://alice.btc.calendar.opentimestamps.org" || cfg.AuditBitcoinAPI != "off" {
+		t.Fatalf("configured: %+v %v", cfg, err)
+	}
+	for _, bad := range []map[string]string{
+		{"VEL_AUDIT_CALENDARS": "http://insecure.example"},
+		{"VEL_AUDIT_CALENDARS": "https://user:pw@cal.example"},
+		{"VEL_AUDIT_CALENDARS": "https://cal.example?x=1"},
+		{"VEL_AUDIT_CALENDARS": "ftp://cal.example"},
+		{"VEL_AUDIT_BITCOIN_API": "http://insecure.example"},
+		{"VEL_AUDIT_BITCOIN_API": "nonsense"},
+	} {
+		v := good()
+		for k, val := range bad {
+			v[k] = val
+		}
+		if _, err := config.LoadAPI(env(v, nil)); err == nil {
+			t.Errorf("%v must be rejected", bad)
+		}
+	}
+}

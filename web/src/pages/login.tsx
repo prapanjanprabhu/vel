@@ -112,6 +112,8 @@ export default function Login() {
       </form>
       <p className="mt-6 text-sm">
         New to Vel? <Link href="/register">Create an account</Link>
+        <span aria-hidden="true"> · </span>
+        <Link href="/verify">Verify an audit proof</Link>
       </p>
     </main>
   );

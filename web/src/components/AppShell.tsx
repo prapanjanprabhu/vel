@@ -15,6 +15,7 @@ const nav = [
   { href: "/alerts", label: "Alerts" },
   { href: "/maintenance", label: "Maintenance" },
   { href: "/statuspages", label: "Status pages" },
+  { href: "/audit", label: "Audit log" },
   { href: "/settings", label: "Settings" },
 ];
 
