@@ -11,8 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/vel-app/vel/api/internal/dbtest"
 	"github.com/vel-app/vel/api/internal/jobs"
+	"github.com/vel-app/vel/migrations/dbtest"
 	"github.com/vel-app/vel/pkg/checks"
 )
 

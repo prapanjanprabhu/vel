@@ -24,8 +24,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/vel-app/vel/api/internal/dbmigrate"
 	"github.com/vel-app/vel/migrations"
+	"github.com/vel-app/vel/migrations/dbmigrate"
 )
 
 // clusterLockKey serializes role creation across concurrently running test processes.

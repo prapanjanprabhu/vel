@@ -63,8 +63,10 @@ jobs:
           go-version-file: api/go.mod
           cache: true
       - name: Database-backed tests (race detector on)
-        working-directory: api
-        run: CGO_ENABLED=1 go test -race -count=1 ./...
+        run: |
+          for m in api statuspage migrations; do
+            (cd "$m" && CGO_ENABLED=1 go test -race -count=1 ./...)
+          done
 
   web:
     name: dashboard (lint, typecheck, tests, static export, CSP check)

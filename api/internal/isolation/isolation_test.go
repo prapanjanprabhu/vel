@@ -14,8 +14,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/vel-app/vel/api/internal/dbtest"
 	"github.com/vel-app/vel/api/internal/tenant"
+	"github.com/vel-app/vel/migrations/dbtest"
 )
 
 const (
@@ -128,7 +128,7 @@ func seedSide(t *testing.T, env *dbtest.Env, name string) side {
 		s.page, s.tenant, "pub-"+name, s.privPage, "priv-"+name)
 	must(t, a, `INSERT INTO status_page_components (tenant_id, page_id, monitor_id, display_name) VALUES ($1, $2, $3, 'API'), ($1, $4, $5, 'Hidden')`,
 		s.tenant, s.page, s.monitor, s.privPage, s.privMonitor)
-	must(t, a, `INSERT INTO incident_public_updates (tenant_id, incident_id, page_id, status, body) VALUES ($1, $2, $3, 'investigating', 'We are looking into it')`,
+	must(t, a, `INSERT INTO incident_public_updates (tenant_id, incident_id, page_id, status, headline, body) VALUES ($1, $2, $3, 'investigating', 'Elevated errors', 'We are looking into it')`,
 		s.tenant, s.incident, s.page)
 	must(t, a, `INSERT INTO custom_domains (tenant_id, page_id, hostname, verification_token, verified_at) VALUES
 	            ($1, $2, $3, 'tok', now()), ($1, $2, $4, 'tok2', NULL)`,
@@ -616,11 +616,11 @@ func TestStatusPageRoleSeesOnlyPublicData(t *testing.T) {
 	if n := scalar(`SELECT count(*) FROM check_rollups_hourly`); n != 2 {
 		t.Errorf("rollups visible = %d, want 2", n)
 	}
-	if n := scalar(`SELECT count(*) FROM incidents`); n != 2 {
-		t.Errorf("incidents visible = %d, want 2 (only those with a public update)", n)
-	}
-	if n := scalar(`SELECT count(*) FROM incidents WHERE id = ANY($1)`, []uuid.UUID{w.a.privIncident, w.b.privIncident}); n != 0 {
-		t.Errorf("incidents without public updates leaked: %d", n)
+	// Internal incidents (titles, states) are not readable at all: public text comes only from public updates.
+	for _, q := range []string{`SELECT count(*) FROM incidents`, `SELECT title FROM incidents`, `SELECT id FROM incidents`, `SELECT state FROM incidents`} {
+		if _, err := sp.Exec(ctx, q); code(err) != sqlstateInsufficientPrivilege {
+			t.Errorf("status page role: %q returned %v, want permission denied", q, err)
+		}
 	}
 	if n := scalar(`SELECT count(*) FROM incident_public_updates`); n != 2 {
 		t.Errorf("public updates = %d, want 2", n)

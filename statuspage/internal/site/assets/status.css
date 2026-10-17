@@ -1,0 +1,62 @@
+/* Public status page styles. Served from the same origin (style-src 'self'); the page has no inline styles and no scripts. */
+:root {
+  color-scheme: light dark;
+  --bg: #f8fafc; --fg: #0f172a; --muted: #475569; --card: #ffffff; --line: #e2e8f0;
+  --ok: #16a34a; --warn: #d97706; --bad: #dc2626; --none: #cbd5e1; --info: #2563eb;
+  --link: #4338ca;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #020617; --fg: #e2e8f0; --muted: #94a3b8; --card: #0f172a; --line: #1e293b; --none: #334155; --link: #a5b4fc; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+a { color: var(--link); }
+a:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 1.5rem; margin: 8px 0; }
+h1 a { color: inherit; text-decoration: none; }
+h2 { font-size: 1.1rem; margin: 28px 0 8px; }
+h3 { font-size: 1rem; margin: 0 0 6px; }
+.muted { color: var(--muted); }
+.small { font-size: .8rem; }
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 12px; }
+
+.banner { border-radius: 8px; padding: 14px 16px; margin: 8px 0 4px; color: #fff; font-size: 1.05rem; }
+.b-operational { background: var(--ok); }
+.b-outage { background: var(--bad); }
+.b-incident { background: var(--warn); }
+.b-unknown { background: #64748b; }
+
+.components { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.component { padding: 12px 16px; border-top: 1px solid var(--line); }
+.component:first-child { border-top: 0; }
+.row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+.st { font-size: .9rem; }
+.s-operational { color: var(--ok); }
+.s-outage { color: var(--bad); font-weight: 600; }
+.s-unknown { color: var(--muted); }
+
+/* 90 day strip: a fixed grid so it never needs inline widths. */
+.strip { display: grid; grid-template-columns: repeat(90, 1fr); gap: 2px; margin: 8px 0 4px; height: 28px; }
+.day { background: var(--none); border-radius: 2px; min-width: 0; }
+.d-ok { background: var(--ok); }
+.d-warn { background: var(--warn); }
+.d-bad { background: var(--bad); }
+.d-none { background: var(--none); }
+
+.incident { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 8px 0; }
+.tag { font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; vertical-align: middle; }
+.t-investigating, .t-identified { color: var(--bad); }
+.t-monitoring { color: var(--warn); }
+.t-resolved { color: var(--ok); }
+.updates { list-style: none; margin: 0; padding: 0; }
+.updates li { border-left: 3px solid var(--line); padding: 0 0 0 12px; margin: 8px 0; }
+
+footer { font-size: .85rem; border-top: 1px solid var(--line); margin-top: 32px; }
+
+@media (max-width: 480px) {
+  .strip { grid-template-columns: repeat(45, 1fr); }
+  .strip .day:nth-child(-n+45) { display: none; }
+}
+@media print { .banner { color: #000; border: 2px solid #000; background: none; } }

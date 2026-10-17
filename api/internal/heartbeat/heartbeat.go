@@ -27,8 +27,8 @@ import (
 
 	"github.com/vel-app/vel/api/internal/auth"
 	"github.com/vel-app/vel/api/internal/monitorstate"
-	"github.com/vel-app/vel/api/internal/ratelimit"
 	"github.com/vel-app/vel/pkg/httpsec"
+	"github.com/vel-app/vel/pkg/ratelimit"
 )
 
 const tokenLen = 43 // 32 random bytes, unpadded base64url

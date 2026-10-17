@@ -42,5 +42,5 @@ linters:
       - path: _test\.go
         linters: [gosec, forbidigo, noctx]
       # Test-support package (imported only from _test.go files).
-      - path: internal/(apitest|dbtest)/
+      - path: (internal/apitest|dbtest)/
         linters: [gosec, forbidigo, noctx]

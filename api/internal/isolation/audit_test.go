@@ -12,8 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/vel-app/vel/api/internal/dbtest"
 	"github.com/vel-app/vel/api/internal/tenant"
+	"github.com/vel-app/vel/migrations/dbtest"
 )
 
 type auditRow struct {
