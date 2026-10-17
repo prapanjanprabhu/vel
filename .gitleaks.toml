@@ -14,3 +14,8 @@ paths = [
 [[allowlists]]
 description = "RFC 6238 published TOTP test vector"
 regexes = ['''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''']
+
+# Obviously fake placeholder used as a webhook signing secret in tests.
+[[allowlists]]
+description = "fake test webhook secret"
+regexes = ['''0123456789abcdef0123''']

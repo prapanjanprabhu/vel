@@ -66,6 +66,8 @@ type Message struct {
 	Detail      string
 	At          time.Time
 	Link        string // dashboard URL for the incident
+	AckLink     string // signed single-use acknowledge link (opened notifications)
+	ResolveLink string // signed single-use resolve link
 	Code        string // verification code (Kind == Verification)
 }
 
@@ -268,6 +270,12 @@ func plainText(m Message) string {
 	if m.Link != "" {
 		fmt.Fprintf(&b, "\n%s\n", clean(m.Link, 500))
 	}
+	if m.AckLink != "" {
+		fmt.Fprintf(&b, "\nAcknowledge (opens a confirmation page): %s\n", clean(m.AckLink, 500))
+	}
+	if m.ResolveLink != "" {
+		fmt.Fprintf(&b, "Resolve (opens a confirmation page): %s\n", clean(m.ResolveLink, 500))
+	}
 	return b.String()
 }
 
@@ -385,6 +393,13 @@ func (s *HTTPSender) SendSlack(ctx context.Context, raw json.RawMessage, m Messa
 	if m.Link != "" {
 		fmt.Fprintf(&b, "\n<%s|Open in Vel>", strings.NewReplacer("|", "%7C", ">", "%3E", "<", "%3C").Replace(clean(m.Link, 500)))
 	}
+	linkEscaper := strings.NewReplacer("|", "%7C", ">", "%3E", "<", "%3C")
+	if m.AckLink != "" {
+		fmt.Fprintf(&b, "\n<%s|Acknowledge>", linkEscaper.Replace(clean(m.AckLink, 500)))
+	}
+	if m.ResolveLink != "" {
+		fmt.Fprintf(&b, " · <%s|Resolve>", linkEscaper.Replace(clean(m.ResolveLink, 500)))
+	}
 	body, _ := json.Marshal(map[string]any{"text": b.String()})
 	return s.post(ctx, c.WebhookURL, nil, body)
 }
@@ -414,6 +429,10 @@ type WebhookPayload struct {
 	Monitor   *WebhookMonitor  `json:"monitor,omitempty"`
 	Detail    string           `json:"detail,omitempty"`
 	Link      string           `json:"link,omitempty"`
+	// AcknowledgeURL and ResolveURL are single-use, expiring links. Opening them shows a confirmation page;
+	// automation should not GET them speculatively.
+	AcknowledgeURL string `json:"acknowledge_url,omitempty"`
+	ResolveURL     string `json:"resolve_url,omitempty"`
 }
 
 // WebhookIncident describes the incident.
@@ -435,7 +454,8 @@ func (s *HTTPSender) SendWebhook(ctx context.Context, raw json.RawMessage, m Mes
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return fail("bad_config", false)
 	}
-	p := WebhookPayload{ID: m.DeliveryID, Type: "incident." + m.Kind, CreatedAt: m.At, Detail: clean(m.Detail, 1000), Link: m.Link}
+	p := WebhookPayload{ID: m.DeliveryID, Type: "incident." + m.Kind, CreatedAt: m.At, Detail: clean(m.Detail, 1000), Link: m.Link,
+		AcknowledgeURL: m.AckLink, ResolveURL: m.ResolveLink}
 	if m.Kind == Test {
 		p.Type = "test"
 	}

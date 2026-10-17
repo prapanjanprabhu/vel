@@ -23,11 +23,15 @@ import (
 	"github.com/vel-app/vel/api/internal/auth"
 	"github.com/vel-app/vel/api/internal/dbtest"
 	"github.com/vel-app/vel/api/internal/envelope"
+	"github.com/vel-app/vel/api/internal/escalation"
 	"github.com/vel-app/vel/api/internal/heartbeat"
 	"github.com/vel-app/vel/api/internal/incidents"
 	"github.com/vel-app/vel/api/internal/jobs"
+	"github.com/vel-app/vel/api/internal/links"
 	"github.com/vel-app/vel/api/internal/maintenance"
 	"github.com/vel-app/vel/api/internal/monitors"
+	"github.com/vel-app/vel/api/internal/oncall"
+	"github.com/vel-app/vel/api/internal/postmortem"
 )
 
 // Origin is the configured browser origin.
@@ -62,6 +66,8 @@ type Harness struct {
 	Alerting  *alerting.Service
 	Dispatch  *alerting.Dispatcher
 	Sender    *FakeSender
+	Engine    *escalation.Engine
+	Links     *links.Service
 	Ring      *envelope.Keyring
 	n         atomic.Int32
 }
@@ -144,6 +150,24 @@ func New(t *testing.T) *Harness {
 	disp := alerting.NewDispatcher(env.System, ring, fake, Origin, log)
 	disp.SetClock(clock.Now)
 
+	sysIncidents := incidents.NewService(env.System)
+	sysIncidents.SetClock(clock.Now)
+	linkKey := make([]byte, 32)
+	_, _ = rand.Read(linkKey)
+	signer, err := links.NewSigner(linkKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkSvc := links.NewService(env.System, signer, sysIncidents)
+	linkSvc.SetClock(clock.Now)
+	disp.SetLinks(linkSvc)
+	engine := escalation.NewEngine(env.System, log)
+	engine.SetClock(clock.Now)
+	oncallSvc := oncall.NewService(env.API)
+	oncallSvc.SetClock(clock.Now)
+	pmSvc := postmortem.NewService(env.API)
+	pmSvc.SetClock(clock.Now)
+
 	mux := http.NewServeMux()
 	srv.Routes(mux)
 	monitors.NewHandler(monitors.NewService(env.API, nil), srv).Routes(mux)
@@ -151,8 +175,12 @@ func New(t *testing.T) *Harness {
 	maintenance.NewHandler(maint, srv).Routes(mux)
 	heartbeat.NewHandler(hb, nil, log).Routes(mux)
 	alerting.NewHandler(alertSvc, srv).Routes(mux)
+	oncall.NewHandler(oncallSvc, srv).Routes(mux)
+	escalation.NewHandler(escalation.NewService(env.API), srv).Routes(mux)
+	postmortem.NewHandler(pmSvc, srv).Routes(mux)
+	links.NewHandler(linkSvc, nil, log).Routes(mux)
 
-	return &Harness{T: t, Env: env, Handler: mux, Clock: clock, Heartbeat: hb, Processor: proc, Incidents: incSvc, Jobs: js, Maint: maint, Alerting: alertSvc, Dispatch: disp, Sender: fake, Ring: ring}
+	return &Harness{T: t, Env: env, Handler: mux, Clock: clock, Heartbeat: hb, Processor: proc, Incidents: incSvc, Jobs: js, Maint: maint, Alerting: alertSvc, Dispatch: disp, Sender: fake, Engine: engine, Links: linkSvc, Ring: ring}
 }
 
 // Client is an HTTP client bound to one identity.

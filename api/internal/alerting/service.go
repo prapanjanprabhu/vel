@@ -65,11 +65,13 @@ type CreatedChannel struct {
 	SigningSecret string `json:"signing_secret,omitempty"`
 }
 
-// Route sends incident notifications to a channel.
+// Route sends incident notifications to a channel directly, or starts an escalation policy. Exactly one of
+// ChannelID and PolicyID is set.
 type Route struct {
 	ID          uuid.UUID  `json:"id"`
 	MonitorID   *uuid.UUID `json:"monitor_id"` // nil = every monitor
-	ChannelID   uuid.UUID  `json:"channel_id"`
+	ChannelID   *uuid.UUID `json:"channel_id"`
+	PolicyID    *uuid.UUID `json:"policy_id"`
 	MinSeverity string     `json:"min_severity"`
 }
 
@@ -470,7 +472,8 @@ func (s *Service) SendTest(ctx context.Context, p *auth.Principal, id uuid.UUID)
 // RouteInput creates a route.
 type RouteInput struct {
 	MonitorID   *uuid.UUID `json:"monitor_id"`
-	ChannelID   uuid.UUID  `json:"channel_id"`
+	ChannelID   *uuid.UUID `json:"channel_id"`
+	PolicyID    *uuid.UUID `json:"policy_id"`
 	MinSeverity string     `json:"min_severity"`
 }
 
@@ -486,6 +489,9 @@ func (s *Service) CreateRoute(ctx context.Context, p *auth.Principal, in RouteIn
 	if sev != "minor" && sev != "major" && sev != "critical" {
 		return nil, invalid("min_severity must be minor, major or critical")
 	}
+	if (in.ChannelID == nil) == (in.PolicyID == nil) {
+		return nil, invalid("give exactly one of channel_id and policy_id")
+	}
 	var out Route
 	err := tenant.ForTenant(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
 		var n int
@@ -496,22 +502,23 @@ func (s *Service) CreateRoute(ctx context.Context, p *auth.Principal, in RouteIn
 			return invalid("a team can have at most %d routes", MaxRoutes)
 		}
 		var dup bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM alert_routes WHERE channel_id = $1 AND monitor_id IS NOT DISTINCT FROM $2::uuid)`, in.ChannelID, in.MonitorID).Scan(&dup); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM alert_routes WHERE channel_id IS NOT DISTINCT FROM $1::uuid AND policy_id IS NOT DISTINCT FROM $3::uuid AND monitor_id IS NOT DISTINCT FROM $2::uuid)`,
+			in.ChannelID, in.MonitorID, in.PolicyID).Scan(&dup); err != nil {
 			return err
 		}
 		if dup {
 			return invalid("this route already exists")
 		}
 		id := uuid.Must(uuid.NewV7())
-		if _, err := tx.Exec(ctx, `INSERT INTO alert_routes (id, tenant_id, monitor_id, channel_id, min_severity) VALUES ($1, $2, $3, $4, $5)`,
-			id, p.TenantID, in.MonitorID, in.ChannelID, sev); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO alert_routes (id, tenant_id, monitor_id, channel_id, policy_id, min_severity) VALUES ($1, $2, $3, $4, $5, $6)`,
+			id, p.TenantID, in.MonitorID, in.ChannelID, in.PolicyID, sev); err != nil {
 			var pe *pgconn.PgError
 			if errors.As(err, &pe) && pe.Code == "23503" {
-				return invalid("channel or monitor does not exist in this team")
+				return invalid("channel, policy or monitor does not exist in this team")
 			}
 			return err
 		}
-		out = Route{ID: id, MonitorID: in.MonitorID, ChannelID: in.ChannelID, MinSeverity: sev}
+		out = Route{ID: id, MonitorID: in.MonitorID, ChannelID: in.ChannelID, PolicyID: in.PolicyID, MinSeverity: sev}
 		return audit(ctx, tx, p, "alert_route.create", "alert_route/"+id.String())
 	})
 	if err != nil {
@@ -527,14 +534,14 @@ func (s *Service) ListRoutes(ctx context.Context, p *auth.Principal) ([]Route, e
 	}
 	out := []Route{}
 	err := tenant.ForTenant(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, monitor_id, channel_id, min_severity FROM alert_routes WHERE channel_id IS NOT NULL ORDER BY id`)
+		rows, err := tx.Query(ctx, `SELECT id, monitor_id, channel_id, policy_id, min_severity FROM alert_routes ORDER BY id`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var r Route
-			if err := rows.Scan(&r.ID, &r.MonitorID, &r.ChannelID, &r.MinSeverity); err != nil {
+			if err := rows.Scan(&r.ID, &r.MonitorID, &r.ChannelID, &r.PolicyID, &r.MinSeverity); err != nil {
 				return err
 			}
 			out = append(out, r)

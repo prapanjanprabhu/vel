@@ -54,5 +54,6 @@ VEL_GATEWAY_CLIENT_CA=$PKI/ca/ca.crt
 VEL_SMTP_ADDR=127.0.0.1:1025
 VEL_SMTP_FROM="Vel Alerts <alerts@vel.localhost>"
 VEL_SMTP_TLS=none
+VEL_LINK_KEY=$(secret link_key 32)
 ENV
 echo "ready: bash scripts/run-api-dev.sh   and in another terminal   bash scripts/run-workers-dev.sh"

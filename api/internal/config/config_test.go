@@ -106,8 +106,17 @@ func TestSchedulerAndGatewayConfig(t *testing.T) {
 		t.Fatal("system DSN without gateway certificates accepted")
 	}
 	v["VEL_GATEWAY_CERT"], v["VEL_GATEWAY_KEY"], v["VEL_GATEWAY_CLIENT_CA"] = "/c/server.crt", "/c/server.key", "/c/ca.crt"
+	if _, err := config.LoadAPI(env(v, nil)); err == nil {
+		t.Fatal("scheduler without a link signing key accepted")
+	}
+	v["VEL_LINK_KEY"] = "abcd"
+	if _, err := config.LoadAPI(env(v, nil)); err == nil {
+		t.Fatal("short link key accepted")
+	}
+	v["VEL_LINK_KEY"] = strings.Repeat("cd", 32)
+	v["VEL_LINK_KEY_PREVIOUS"] = strings.Repeat("ef", 32)
 	cfg, err = config.LoadAPI(env(v, nil))
-	if err != nil || !cfg.SchedulerEnabled() || cfg.GatewayAddr != "127.0.0.1:8443" || cfg.GatewayClientCA != "/c/ca.crt" {
+	if err != nil || !cfg.SchedulerEnabled() || cfg.GatewayAddr != "127.0.0.1:8443" || cfg.GatewayClientCA != "/c/ca.crt" || len(cfg.LinkKey) != 32 || len(cfg.LinkKeyPrevious) != 1 {
 		t.Fatalf("gateway config: %v %+v", err, cfg)
 	}
 	v["VEL_GATEWAY_ADDR"] = "127.0.0.1:8080"

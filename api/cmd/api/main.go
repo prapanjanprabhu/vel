@@ -20,12 +20,16 @@ import (
 	"github.com/vel-app/vel/api/internal/alerting/send"
 	"github.com/vel-app/vel/api/internal/auth"
 	"github.com/vel-app/vel/api/internal/config"
+	"github.com/vel-app/vel/api/internal/escalation"
 	"github.com/vel-app/vel/api/internal/gateway"
 	"github.com/vel-app/vel/api/internal/heartbeat"
 	"github.com/vel-app/vel/api/internal/incidents"
 	"github.com/vel-app/vel/api/internal/jobs"
+	"github.com/vel-app/vel/api/internal/links"
 	"github.com/vel-app/vel/api/internal/maintenance"
 	"github.com/vel-app/vel/api/internal/monitors"
+	"github.com/vel-app/vel/api/internal/oncall"
+	"github.com/vel-app/vel/api/internal/postmortem"
 	"github.com/vel-app/vel/api/internal/scheduler"
 	"github.com/vel-app/vel/pkg/buildinfo"
 	"github.com/vel-app/vel/pkg/httpsec"
@@ -102,7 +106,11 @@ func main() {
 		}
 	}
 	alertHandler := alerting.NewHandler(alerting.NewService(pool, cfg.Keyring, mailer != nil), authServer)
-	routes := []func(*http.ServeMux){authServer.Routes, monitorHandler.Routes, incidentHandler.Routes, maintenanceHandler.Routes, alertHandler.Routes}
+	oncallHandler := oncall.NewHandler(oncall.NewService(pool), authServer)
+	escalationHandler := escalation.NewHandler(escalation.NewService(pool), authServer)
+	postmortemHandler := postmortem.NewHandler(postmortem.NewService(pool), authServer)
+	routes := []func(*http.ServeMux){authServer.Routes, monitorHandler.Routes, incidentHandler.Routes, maintenanceHandler.Routes, alertHandler.Routes,
+		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes}
 
 	errs := make(chan error, 2)
 	var wg sync.WaitGroup
@@ -128,9 +136,18 @@ func main() {
 		hb := heartbeat.NewStore(sysPool)
 		processor := incidents.NewProcessor(sysPool, log)
 		dispatcher := alerting.NewDispatcher(sysPool, cfg.Keyring, &send.Dispatch{HTTP: send.NewHTTPSender(safenet.NewDialer()), Email: mailer}, cfg.Auth.BaseOrigin, log)
-		routes = append(routes, heartbeat.NewHandler(hb, cfg.Auth.TrustedProxies, log).Routes)
+		engine := escalation.NewEngine(sysPool, log)
+		signer, err := links.NewSigner(cfg.LinkKey, cfg.LinkKeyPrevious...)
+		if err != nil {
+			log.Error("link signing key", "err", err)
+			os.Exit(2)
+		}
+		linkSvc := links.NewService(sysPool, signer, incidents.NewService(sysPool))
+		dispatcher.SetLinks(linkSvc)
+		routes = append(routes, heartbeat.NewHandler(hb, cfg.Auth.TrustedProxies, log).Routes, links.NewHandler(linkSvc, cfg.Auth.TrustedProxies, log).Routes)
 		go scheduler.New(store, log,
 			scheduler.Task{Name: "heartbeat-sweep", Every: 10 * time.Second, Run: func(ctx context.Context) error { _, err := hb.Sweep(ctx); return err }},
+			scheduler.Task{Name: "escalation", Every: 5 * time.Second, Run: func(ctx context.Context) error { _, err := engine.Run(ctx); return err }},
 			scheduler.Task{Name: "alert-fanout", Every: 2 * time.Second, Run: func(ctx context.Context) error { _, err := dispatcher.Fanout(ctx); return err }},
 			scheduler.Task{Name: "alert-deliver", Every: 2 * time.Second, Run: func(ctx context.Context) error { _, _, _, err := dispatcher.Deliver(ctx); return err }},
 			scheduler.Task{Name: "incidents", Every: 5 * time.Second, Run: func(ctx context.Context) error {
