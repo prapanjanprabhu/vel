@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/vel-app/vel/api/internal/alerting/send"
 	"github.com/vel-app/vel/api/internal/auth"
 	"github.com/vel-app/vel/api/internal/envelope"
 )
@@ -38,6 +39,9 @@ type API struct {
 	GatewayCert     string // server certificate (PEM file)
 	GatewayKey      string // server private key (PEM file)
 	GatewayClientCA string // CA that signs worker certificates (PEM file)
+
+	// SMTP is the outgoing mail server for e-mail alerts; nil disables e-mail channels.
+	SMTP *send.SMTPConfig
 }
 
 // SchedulerEnabled reports whether this process should run the scheduler and worker gateway.
@@ -138,6 +142,21 @@ func LoadAPI(e Env) (*API, error) {
 		if cfg.GatewayAddr == cfg.Addr {
 			return nil, errors.New("VEL_GATEWAY_ADDR must differ from VEL_API_ADDR")
 		}
+	}
+
+	if addr := strings.TrimSpace(e.Getenv("VEL_SMTP_ADDR")); addr != "" {
+		pass, err := e.value("VEL_SMTP_PASSWORD")
+		if err != nil {
+			return nil, err
+		}
+		smtp := &send.SMTPConfig{
+			Addr: addr, From: strings.TrimSpace(e.Getenv("VEL_SMTP_FROM")), Username: strings.TrimSpace(e.Getenv("VEL_SMTP_USERNAME")),
+			Password: pass, TLS: strings.TrimSpace(e.Getenv("VEL_SMTP_TLS")),
+		}
+		if err := smtp.Validate(); err != nil {
+			return nil, fmt.Errorf("VEL_SMTP_*: %w", err)
+		}
+		cfg.SMTP = smtp
 	}
 
 	if v := e.Getenv("VEL_TRUSTED_PROXIES"); v != "" {

@@ -18,6 +18,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/vel-app/vel/api/internal/alerting"
+	"github.com/vel-app/vel/api/internal/alerting/send"
 	"github.com/vel-app/vel/api/internal/auth"
 	"github.com/vel-app/vel/api/internal/dbtest"
 	"github.com/vel-app/vel/api/internal/envelope"
@@ -57,8 +59,48 @@ type Harness struct {
 	Incidents *incidents.Service // system-capable service used by tests that act without a user
 	Jobs      *jobs.Store
 	Maint     *maintenance.Service
+	Alerting  *alerting.Service
+	Dispatch  *alerting.Dispatcher
+	Sender    *FakeSender
+	Ring      *envelope.Keyring
 	n         atomic.Int32
 }
+
+// SentMessage is one call to the fake sender.
+type SentMessage struct {
+	Kind   string
+	Config json.RawMessage
+	Msg    send.Message
+}
+
+// FakeSender records deliveries instead of sending them and can be scripted to fail.
+type FakeSender struct {
+	mu     sync.Mutex
+	sent   []SentMessage
+	Script func(kind string, cfg json.RawMessage, m send.Message) error
+}
+
+// Send implements send.Deliverer.
+func (f *FakeSender) Send(_ context.Context, kind string, cfg json.RawMessage, m send.Message) error {
+	f.mu.Lock()
+	f.sent = append(f.sent, SentMessage{Kind: kind, Config: cfg, Msg: m})
+	script := f.Script
+	f.mu.Unlock()
+	if script != nil {
+		return script(kind, cfg, m)
+	}
+	return nil
+}
+
+// Sent returns a copy of everything sent so far.
+func (f *FakeSender) Sent() []SentMessage {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]SentMessage(nil), f.sent...)
+}
+
+// Reset forgets recorded messages.
+func (f *FakeSender) Reset() { f.mu.Lock(); f.sent = nil; f.mu.Unlock() }
 
 // New creates the harness.
 func New(t *testing.T) *Harness {
@@ -96,6 +138,11 @@ func New(t *testing.T) *Harness {
 	maint.SetClock(clock.Now)
 	js := jobs.NewStore(env.System)
 	js.SetClock(clock.Now)
+	alertSvc := alerting.NewService(env.API, ring, true)
+	alertSvc.SetClock(clock.Now)
+	fake := &FakeSender{}
+	disp := alerting.NewDispatcher(env.System, ring, fake, Origin, log)
+	disp.SetClock(clock.Now)
 
 	mux := http.NewServeMux()
 	srv.Routes(mux)
@@ -103,8 +150,9 @@ func New(t *testing.T) *Harness {
 	incidents.NewHandler(incSvc, srv).Routes(mux)
 	maintenance.NewHandler(maint, srv).Routes(mux)
 	heartbeat.NewHandler(hb, nil, log).Routes(mux)
+	alerting.NewHandler(alertSvc, srv).Routes(mux)
 
-	return &Harness{T: t, Env: env, Handler: mux, Clock: clock, Heartbeat: hb, Processor: proc, Incidents: incSvc, Jobs: js, Maint: maint}
+	return &Harness{T: t, Env: env, Handler: mux, Clock: clock, Heartbeat: hb, Processor: proc, Incidents: incSvc, Jobs: js, Maint: maint, Alerting: alertSvc, Dispatch: disp, Sender: fake, Ring: ring}
 }
 
 // Client is an HTTP client bound to one identity.

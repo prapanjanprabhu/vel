@@ -120,3 +120,32 @@ func TestSchedulerAndGatewayConfig(t *testing.T) {
 		t.Fatal("missing gateway key accepted")
 	}
 }
+
+func TestSMTPConfig(t *testing.T) {
+	cfg, err := config.LoadAPI(env(good(), nil))
+	if err != nil || cfg.SMTP != nil {
+		t.Fatalf("SMTP must be optional: %v", err)
+	}
+	v := good()
+	v["VEL_SMTP_ADDR"], v["VEL_SMTP_FROM"] = "smtp.example.com:587", "Vel <alerts@example.com>"
+	v["VEL_SMTP_USERNAME"], v["VEL_SMTP_PASSWORD_FILE"] = "apikey", "/run/secrets/smtp"
+	cfg, err = config.LoadAPI(env(v, map[string]string{"/run/secrets/smtp": "s3cret"}))
+	if err != nil || cfg.SMTP == nil || cfg.SMTP.Password != "s3cret" || cfg.SMTP.TLS != "starttls" || cfg.SMTP.Domain != "example.com" {
+		t.Fatalf("smtp: %v %+v", err, cfg.SMTP)
+	}
+	for name, mutate := range map[string]func(map[string]string){
+		"missing from":        func(m map[string]string) { delete(m, "VEL_SMTP_FROM") },
+		"plaintext to remote": func(m map[string]string) { m["VEL_SMTP_TLS"] = "none" },
+		"bad address":         func(m map[string]string) { m["VEL_SMTP_ADDR"] = "smtp.example.com" },
+		"unreadable password": func(m map[string]string) { m["VEL_SMTP_PASSWORD_FILE"] = "/missing" },
+	} {
+		w := map[string]string{}
+		for k, val := range v {
+			w[k] = val
+		}
+		mutate(w)
+		if _, err := config.LoadAPI(env(w, map[string]string{"/run/secrets/smtp": "s3cret"})); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}

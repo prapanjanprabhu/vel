@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SECRETS="$ROOT/deploy/compose/secrets"
 COMPOSE=(docker compose -f "$ROOT/deploy/compose/docker-compose.dev.yml")
 bash "$ROOT/scripts/gen-dev-secrets.sh" >/dev/null
-"${COMPOSE[@]}" up -d --wait postgres >/dev/null
+"${COMPOSE[@]}" up -d --wait postgres mailpit >/dev/null
 umask 077
 
 pw="$(cat "$SECRETS/pg_password")"
@@ -51,5 +51,8 @@ VEL_GATEWAY_ADDR=127.0.0.1:8443
 VEL_GATEWAY_CERT=$PKI/gateway/server.crt
 VEL_GATEWAY_KEY=$PKI/gateway/server.key
 VEL_GATEWAY_CLIENT_CA=$PKI/ca/ca.crt
+VEL_SMTP_ADDR=127.0.0.1:1025
+VEL_SMTP_FROM="Vel Alerts <alerts@vel.localhost>"
+VEL_SMTP_TLS=none
 ENV
 echo "ready: bash scripts/run-api-dev.sh   and in another terminal   bash scripts/run-workers-dev.sh"
