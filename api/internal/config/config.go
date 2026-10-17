@@ -51,6 +51,13 @@ type API struct {
 	// StatusPageHost is the shared public status host (VEL_STATUSPAGE_HOST). It and the app host can never be
 	// claimed as customer custom domains.
 	StatusPageHost string
+
+	// AuditCalendars are the OpenTimestamps calendar servers that hourly audit batches are stamped with
+	// (VEL_AUDIT_CALENDARS, comma separated https URLs). Empty disables stamping; batches are still built.
+	AuditCalendars []string
+	// AuditBitcoinAPI is an Esplora-compatible API used to check Bitcoin attestations against block headers
+	// (VEL_AUDIT_BITCOIN_API, default https://blockstream.info, "off" to trust the calendars' word).
+	AuditBitcoinAPI string
 }
 
 // SchedulerEnabled reports whether this process should run the scheduler and worker gateway.
@@ -111,6 +118,22 @@ func LoadAPI(e Env) (*API, error) {
 		cfg.Auth.RPID = v
 	}
 	cfg.StatusPageHost = strings.ToLower(strings.TrimSpace(e.Getenv("VEL_STATUSPAGE_HOST")))
+	for _, u := range strings.Split(e.Getenv("VEL_AUDIT_CALENDARS"), ",") {
+		if u = strings.TrimSpace(u); u == "" {
+			continue
+		}
+		if pu, err := url.Parse(u); err != nil || pu.Scheme != "https" || pu.Host == "" || pu.User != nil || pu.RawQuery != "" {
+			return nil, errors.New("VEL_AUDIT_CALENDARS entries must be plain https URLs")
+		}
+		cfg.AuditCalendars = append(cfg.AuditCalendars, strings.TrimRight(u, "/"))
+	}
+	cfg.AuditBitcoinAPI = strings.TrimSpace(e.Getenv("VEL_AUDIT_BITCOIN_API"))
+	if cfg.AuditBitcoinAPI == "" {
+		cfg.AuditBitcoinAPI = "https://blockstream.info"
+	}
+	if pu, err := url.Parse(cfg.AuditBitcoinAPI); cfg.AuditBitcoinAPI != "off" && (err != nil || pu.Scheme != "https" || pu.Host == "") {
+		return nil, errors.New("VEL_AUDIT_BITCOIN_API must be an https URL or \"off\"")
+	}
 	cfg.Auth.InsecureCookies = e.Getenv("VEL_INSECURE_COOKIES") == "1"
 	if !cfg.Auth.InsecureCookies && u.Scheme != "https" {
 		return nil, errors.New("VEL_BASE_ORIGIN must use https")

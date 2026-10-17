@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "entry": {
+    "tenant_id": "11111111-2222-4333-8444-555555555555",
+    "seq": 2,
+    "at": "2026-10-17T12:20:00.987654Z",
+    "actor_kind": "user",
+    "actor_id": "u-é",
+    "action": "monitor.create",
+    "resource": "monitor/x",
+    "prev_hash": "dc7938f9efd9a00faff48374af868fcc13c3e7ed2e81a1ec8bae78afa5cb5ee9",
+    "entry_hash": "a4926fdcfa8302c3082ab4a91165bfe19c6f28038af6a4457b21a21560adb803"
+  },
+  "batch": {
+    "hour": "2026-10-17T12:00:00Z",
+    "root": "284cf2eb0978b0246396d5e5edb86bedc84ba462400a2756d104c92f6229eac1",
+    "leaf_count": 6,
+    "leaf_index": 1,
+    "path": [
+      "410bdeebc111489bd2098cc8897e422e49bff98aee8ed8efaebc16198afdc683",
+      "de1996dc132e37dbfa59a1ccb1696bf79ef3c995344065f7ebf166cfb060ccab",
+      "da0bdaa9c23ee1e52644b005ab0c8a93213cc86df066cecb101355c91b620800"
+    ]
+  }
+}

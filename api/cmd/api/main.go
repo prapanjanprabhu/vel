@@ -19,6 +19,7 @@ import (
 
 	"github.com/vel-app/vel/api/internal/alerting"
 	"github.com/vel-app/vel/api/internal/alerting/send"
+	"github.com/vel-app/vel/api/internal/audit"
 	"github.com/vel-app/vel/api/internal/auth"
 	"github.com/vel-app/vel/api/internal/config"
 	"github.com/vel-app/vel/api/internal/escalation"
@@ -34,6 +35,7 @@ import (
 	"github.com/vel-app/vel/api/internal/rollup"
 	"github.com/vel-app/vel/api/internal/scheduler"
 	"github.com/vel-app/vel/api/internal/statuspages"
+	"github.com/vel-app/vel/pkg/auditlog"
 	"github.com/vel-app/vel/pkg/buildinfo"
 	"github.com/vel-app/vel/pkg/httpsec"
 	"github.com/vel-app/vel/pkg/safenet"
@@ -128,7 +130,8 @@ func main() {
 	statusPages.SetReservedHosts(reservedHosts(cfg.Auth.BaseOrigin, cfg.StatusPageHost)...)
 	statusPageHandler := statuspages.NewHandler(statusPages, authServer)
 	routes := []func(*http.ServeMux){authServer.Routes, monitorHandler.Routes, incidentHandler.Routes, maintenanceHandler.Routes, alertHandler.Routes,
-		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes, statusPageHandler.Routes}
+		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes, statusPageHandler.Routes,
+		audit.NewHandler(audit.NewService(pool), authServer, pool, cfg.Auth.TrustedProxies).Routes}
 
 	errs := make(chan error, 2)
 	var wg sync.WaitGroup
@@ -156,6 +159,16 @@ func main() {
 		dispatcher := alerting.NewDispatcher(sysPool, cfg.Keyring, &send.Dispatch{HTTP: send.NewHTTPSender(safenet.NewDialer()), Email: mailer}, cfg.Auth.BaseOrigin, log)
 		engine := escalation.NewEngine(sysPool, log)
 		rollups := rollup.NewService(sysPool)
+		batcher := audit.NewBatcher(sysPool, log)
+		if len(cfg.AuditCalendars) > 0 {
+			ots := safenet.NewHTTPClient(safenet.ClientOptions{Dialer: safenet.NewDialer()})
+			batcher.Calendar = &auditlog.Calendar{HTTP: ots, URLs: cfg.AuditCalendars}
+			if cfg.AuditBitcoinAPI != "off" {
+				batcher.Blocks = &auditlog.Blockstream{HTTP: ots, BaseURL: cfg.AuditBitcoinAPI}
+			}
+		} else {
+			log.Warn("VEL_AUDIT_CALENDARS not set: audit batches are built but not anchored in Bitcoin")
+		}
 		domainCheck := statuspages.NewRechecker(sysPool, nil, log)
 		signer, err := links.NewSigner(cfg.LinkKey, cfg.LinkKeyPrevious...)
 		if err != nil {
@@ -169,6 +182,13 @@ func main() {
 			scheduler.Task{Name: "heartbeat-sweep", Every: 10 * time.Second, Run: func(ctx context.Context) error { _, err := hb.Sweep(ctx); return err }},
 			scheduler.Task{Name: "rollup", Every: time.Minute, Run: func(ctx context.Context) error { _, err := rollups.Run(ctx); return err }},
 			scheduler.Task{Name: "domain-recheck", Every: time.Hour, Run: func(ctx context.Context) error { _, _, err := domainCheck.Run(ctx, 50); return err }},
+			scheduler.Task{Name: "audit-batches", Every: 5 * time.Minute, Run: func(ctx context.Context) error {
+				st, err := batcher.Run(ctx)
+				if st.Built+st.Stamped+st.Anchored > 0 {
+					log.Info("audit batches processed", "built", st.Built, "stamped", st.Stamped, "upgraded", st.Upgraded, "anchored", st.Anchored)
+				}
+				return err
+			}},
 			scheduler.Task{Name: "escalation", Every: 5 * time.Second, Run: func(ctx context.Context) error { _, err := engine.Run(ctx); return err }},
 			scheduler.Task{Name: "alert-fanout", Every: 2 * time.Second, Run: func(ctx context.Context) error { _, err := dispatcher.Fanout(ctx); return err }},
 			scheduler.Task{Name: "alert-deliver", Every: 2 * time.Second, Run: func(ctx context.Context) error { _, _, _, err := dispatcher.Deliver(ctx); return err }},

@@ -21,6 +21,7 @@ import (
 
 	"github.com/vel-app/vel/api/internal/alerting"
 	"github.com/vel-app/vel/api/internal/alerting/send"
+	"github.com/vel-app/vel/api/internal/audit"
 	"github.com/vel-app/vel/api/internal/auth"
 	"github.com/vel-app/vel/api/internal/envelope"
 	"github.com/vel-app/vel/api/internal/escalation"
@@ -72,6 +73,7 @@ type Harness struct {
 	Links     *links.Service
 	Ring      *envelope.Keyring
 	DNS       *FakeResolver
+	Batcher   *audit.Batcher // hourly audit batches (system role), no calendar by default
 	n         atomic.Int32
 }
 
@@ -223,8 +225,11 @@ func New(t *testing.T) *Harness {
 	postmortem.NewHandler(pmSvc, srv).Routes(mux)
 	links.NewHandler(linkSvc, nil, log).Routes(mux)
 	statuspages.NewHandler(spSvc, srv).Routes(mux)
+	batcher := audit.NewBatcher(env.System, log)
+	batcher.SetClock(clock.Now)
+	audit.NewHandler(audit.NewService(env.API), srv, env.API, nil).Routes(mux)
 
-	return &Harness{T: t, Env: env, Handler: mux, Clock: clock, Heartbeat: hb, Processor: proc, Incidents: incSvc, Jobs: js, Maint: maint, Alerting: alertSvc, Dispatch: disp, Sender: fake, Engine: engine, Links: linkSvc, Ring: ring, DNS: dns}
+	return &Harness{T: t, Env: env, Handler: mux, Clock: clock, Heartbeat: hb, Processor: proc, Incidents: incSvc, Jobs: js, Maint: maint, Alerting: alertSvc, Dispatch: disp, Sender: fake, Engine: engine, Links: linkSvc, Ring: ring, DNS: dns, Batcher: batcher}
 }
 
 // Client is an HTTP client bound to one identity.
