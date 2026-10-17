@@ -16,6 +16,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/vel-app/vel/api/internal/alerting"
+	"github.com/vel-app/vel/api/internal/alerting/send"
 	"github.com/vel-app/vel/api/internal/auth"
 	"github.com/vel-app/vel/api/internal/config"
 	"github.com/vel-app/vel/api/internal/gateway"
@@ -92,7 +94,15 @@ func main() {
 	monitorHandler := monitors.NewHandler(monitors.NewService(pool, safenet.NewDialer()), authServer)
 	incidentHandler := incidents.NewHandler(incidents.NewService(pool), authServer)
 	maintenanceHandler := maintenance.NewHandler(maintenance.NewService(pool), authServer)
-	routes := []func(*http.ServeMux){authServer.Routes, monitorHandler.Routes, incidentHandler.Routes, maintenanceHandler.Routes}
+	var mailer *send.EmailSender
+	if cfg.SMTP != nil {
+		if mailer, err = send.NewEmailSender(*cfg.SMTP); err != nil {
+			log.Error("smtp configuration", "err", err)
+			os.Exit(2)
+		}
+	}
+	alertHandler := alerting.NewHandler(alerting.NewService(pool, cfg.Keyring, mailer != nil), authServer)
+	routes := []func(*http.ServeMux){authServer.Routes, monitorHandler.Routes, incidentHandler.Routes, maintenanceHandler.Routes, alertHandler.Routes}
 
 	errs := make(chan error, 2)
 	var wg sync.WaitGroup
@@ -117,9 +127,12 @@ func main() {
 		store := jobs.NewStore(sysPool)
 		hb := heartbeat.NewStore(sysPool)
 		processor := incidents.NewProcessor(sysPool, log)
+		dispatcher := alerting.NewDispatcher(sysPool, cfg.Keyring, &send.Dispatch{HTTP: send.NewHTTPSender(safenet.NewDialer()), Email: mailer}, cfg.Auth.BaseOrigin, log)
 		routes = append(routes, heartbeat.NewHandler(hb, cfg.Auth.TrustedProxies, log).Routes)
 		go scheduler.New(store, log,
 			scheduler.Task{Name: "heartbeat-sweep", Every: 10 * time.Second, Run: func(ctx context.Context) error { _, err := hb.Sweep(ctx); return err }},
+			scheduler.Task{Name: "alert-fanout", Every: 2 * time.Second, Run: func(ctx context.Context) error { _, err := dispatcher.Fanout(ctx); return err }},
+			scheduler.Task{Name: "alert-deliver", Every: 2 * time.Second, Run: func(ctx context.Context) error { _, _, _, err := dispatcher.Deliver(ctx); return err }},
 			scheduler.Task{Name: "incidents", Every: 5 * time.Second, Run: func(ctx context.Context) error {
 				st, err := processor.Run(ctx)
 				if st.Opened+st.Resolved+st.Swept > 0 {
