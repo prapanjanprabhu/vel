@@ -79,12 +79,21 @@ func NewServer(addr string, h http.Handler) *http.Server {
 	}
 }
 
-// Serve runs srv until ctx is cancelled, then shuts down gracefully.
+// Serve runs srv (plain HTTP) until ctx is cancelled, then shuts down gracefully.
 func Serve(ctx context.Context, srv *http.Server, log *slog.Logger) error {
+	return serve(ctx, srv, log, srv.ListenAndServe)
+}
+
+// ServeTLS runs srv with the certificates and client-auth policy already present in srv.TLSConfig.
+func ServeTLS(ctx context.Context, srv *http.Server, log *slog.Logger) error {
+	return serve(ctx, srv, log, func() error { return srv.ListenAndServeTLS("", "") })
+}
+
+func serve(ctx context.Context, srv *http.Server, log *slog.Logger, listen func() error) error {
 	errCh := make(chan error, 1)
 	go func() {
-		log.Info("listening", "addr", srv.Addr)
-		errCh <- srv.ListenAndServe()
+		log.Info("listening", "addr", srv.Addr, "tls", srv.TLSConfig != nil)
+		errCh <- listen()
 	}()
 	select {
 	case err := <-errCh:

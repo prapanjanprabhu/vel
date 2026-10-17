@@ -93,3 +93,30 @@ func TestInsecureCookiesOnlyForLocalhost(t *testing.T) {
 		t.Fatalf("localhost dev config: %v %+v", err, cfg)
 	}
 }
+
+func TestSchedulerAndGatewayConfig(t *testing.T) {
+	cfg, err := config.LoadAPI(env(good(), nil))
+	if err != nil || cfg.SchedulerEnabled() {
+		t.Fatalf("scheduler must be off without VEL_SYSTEM_DSN: %v", err)
+	}
+
+	v := good()
+	v["VEL_SYSTEM_DSN"] = "postgres://vel_system@db/vel"
+	if _, err := config.LoadAPI(env(v, nil)); err == nil {
+		t.Fatal("system DSN without gateway certificates accepted")
+	}
+	v["VEL_GATEWAY_CERT"], v["VEL_GATEWAY_KEY"], v["VEL_GATEWAY_CLIENT_CA"] = "/c/server.crt", "/c/server.key", "/c/ca.crt"
+	cfg, err = config.LoadAPI(env(v, nil))
+	if err != nil || !cfg.SchedulerEnabled() || cfg.GatewayAddr != "127.0.0.1:8443" || cfg.GatewayClientCA != "/c/ca.crt" {
+		t.Fatalf("gateway config: %v %+v", err, cfg)
+	}
+	v["VEL_GATEWAY_ADDR"] = "127.0.0.1:8080"
+	if _, err := config.LoadAPI(env(v, nil)); err == nil {
+		t.Fatal("gateway on the same address as the public API accepted")
+	}
+	delete(v, "VEL_GATEWAY_KEY")
+	v["VEL_GATEWAY_ADDR"] = "10.8.0.1:8443"
+	if _, err := config.LoadAPI(env(v, nil)); err == nil {
+		t.Fatal("missing gateway key accepted")
+	}
+}

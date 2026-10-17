@@ -152,7 +152,7 @@ func qident(name string) string { return pgx.Identifier{name}.Sanitize() }
 
 var globalNoRLS = map[string]bool{
 	"plans": true, "regions": true, "signing_keys": true, "audit_batches": true,
-	"billing_events": true, "schema_migrations": true, "auth_challenges": true,
+	"billing_events": true, "schema_migrations": true, "auth_challenges": true, "workers": true,
 }
 var userScoped = map[string]bool{
 	"users": true, "webauthn_credentials": true, "totp_credentials": true,
@@ -204,7 +204,7 @@ func TestEveryTableIsClassifiedAndProtected(t *testing.T) {
 		switch {
 		case globalNoRLS[tbl]:
 			// Global reference/system tables: must not be reachable by tenant-scoped roles except as documented.
-			if tbl == "billing_events" || tbl == "schema_migrations" {
+			if tbl == "billing_events" || tbl == "schema_migrations" || tbl == "workers" {
 				for _, role := range []string{"vel_api", "vel_statuspage"} {
 					var ok bool
 					_ = env.Admin.QueryRow(ctx, `SELECT has_table_privilege($1, $2::regclass, 'SELECT')`, role, qident(tbl)).Scan(&ok)

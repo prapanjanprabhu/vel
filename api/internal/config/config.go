@@ -31,7 +31,17 @@ type API struct {
 	DSN     string
 	Auth    auth.Config
 	Keyring *envelope.Keyring
+
+	// Scheduler and worker gateway (enabled when VEL_SYSTEM_DSN is set).
+	SystemDSN       string // role vel_system
+	GatewayAddr     string // private address, reachable only over WireGuard
+	GatewayCert     string // server certificate (PEM file)
+	GatewayKey      string // server private key (PEM file)
+	GatewayClientCA string // CA that signs worker certificates (PEM file)
 }
+
+// SchedulerEnabled reports whether this process should run the scheduler and worker gateway.
+func (c *API) SchedulerEnabled() bool { return c.SystemDSN != "" }
 
 func (e Env) value(name string) (string, error) {
 	if path := e.Getenv(name + "_FILE"); path != "" {
@@ -104,6 +114,30 @@ func LoadAPI(e Env) (*API, error) {
 	cfg.Keyring, err = envelope.ParseKeyring(active, keyring)
 	if err != nil {
 		return nil, fmt.Errorf("VEL_KEYRING: %w", err)
+	}
+
+	sys, err := e.value("VEL_SYSTEM_DSN")
+	if err != nil {
+		return nil, err
+	}
+	if sys != "" {
+		cfg.SystemDSN = sys
+		cfg.GatewayAddr = "127.0.0.1:8443"
+		if v := e.Getenv("VEL_GATEWAY_ADDR"); v != "" {
+			cfg.GatewayAddr = v
+		}
+		for name, dst := range map[string]*string{
+			"VEL_GATEWAY_CERT": &cfg.GatewayCert, "VEL_GATEWAY_KEY": &cfg.GatewayKey, "VEL_GATEWAY_CLIENT_CA": &cfg.GatewayClientCA,
+		} {
+			v := strings.TrimSpace(e.Getenv(name))
+			if v == "" {
+				return nil, fmt.Errorf("%s is required when VEL_SYSTEM_DSN is set", name)
+			}
+			*dst = v
+		}
+		if cfg.GatewayAddr == cfg.Addr {
+			return nil, errors.New("VEL_GATEWAY_ADDR must differ from VEL_API_ADDR")
+		}
 	}
 
 	if v := e.Getenv("VEL_TRUSTED_PROXIES"); v != "" {
