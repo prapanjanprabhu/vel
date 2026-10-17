@@ -1,0 +1,18 @@
+# ADR-0017: Incidents, heartbeat monitors and maintenance windows
+Status: Accepted (Step 7)
+
+## Decisions
+- **One state-change path**: `monitorstate` is the only code that changes a monitor's confirmed status. Quorum evaluation (active checks) and the heartbeat tracker (passive checks) both take the same row lock and write the same `monitor_events` outbox row. Incidents and, later, alerts therefore treat every source identically.
+- **Heartbeat monitors** are passive. The job calls `GET|POST /hb/<token>` (success) or `/hb/<token>/fail`; a sweep marks the monitor DOWN when no ping arrives within `expected_every_s + grace_s`, measured from the later of the last ping and the monitor's last update (so resuming a paused monitor gives it a fresh window). The 256-bit token is returned once and only its SHA-256 is stored; rotation is instant. The ping endpoint is unauthenticated by design, runs as the system role, answers unknown tokens with a uniform 404 and charges the caller extra rate-limit tokens for each miss, so tokens cannot be probed. Heartbeat monitors are never scheduled as worker jobs.
+- **Incident lifecycle**: `open -> acknowledged -> mitigated -> resolved`, `resolved` is terminal. Legal moves are a table (open may jump to mitigated/resolved; nothing leaves resolved); the row is locked during a transition, so concurrent attempts are serialised and the loser gets 409. Every transition, edit and note writes an immutable timeline row and an audit entry. Whoever acknowledges an unowned incident becomes its owner.
+- **Automatic incidents** (`incidents.Processor`, system role): each outbox event is handled in its own transaction under `FOR UPDATE SKIP LOCKED`. DOWN opens one monitor-sourced incident (the unique index on unresolved incidents per monitor makes duplicates impossible, and the timeline records which regions failed); UP auto-resolves monitor-sourced incidents. Manually created incidents are never auto-resolved: a person owns them.
+- **Maintenance windows** suppress *incidents and alerts*, not checking: checks keep running and results are still recorded, so uptime history stays truthful. A window with no monitors covers the whole team; recurrence is `none` or `weekly` (shorter than 7 days). The same rule exists twice, in SQL (`vel_in_maintenance`, used for suppression) and Go (`maintenance.IsActive`, used for the `active` flag), and a randomized test proves they agree. The SQL function runs as the caller, so RLS scopes it.
+- **No lost outages**: a sweep opens an incident for any monitor that is DOWN in an episode (`since`) that has none yet and is not currently in maintenance. This covers outages that began inside a window and outlasted it, and events lost to crashes. An episode that already produced an incident, even one a person resolved by hand while the monitor was still down, never reopens; the next outage is a new episode and a new incident.
+
+## Consequences
+- Detection of a missed heartbeat takes up to `expected + grace + 10 s` (the sweep interval).
+- Incident actions are decoupled from authentication (`Service.Transition(tenant, id, to, actor, note)`), so Step 9's signed links reuse the exact same state machine, timeline and audit code with an actor of kind `link`.
+- Public incident updates for status pages arrive with Step 11; alert delivery on incident events arrives with Step 8, consuming `incident_events`.
+
+## Rejected
+Auto-resolving manual incidents (surprising for people mid-investigation); suppressing checks during maintenance (would punch holes in uptime history); per-event notifications from the processor itself (belongs to the alerting module, which needs its own retries and de-duplication).

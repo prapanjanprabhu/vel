@@ -434,6 +434,8 @@ func TestNormalizeAppliesDefaultsAndIsIdempotent(t *testing.T) {
 		{checks.SSL, "Example.com", `{}`, "example.com:443"},
 		{checks.SSL, "example.com:8443", `{"warn_days":30}`, "example.com:8443"},
 		{checks.TCP, "example.com:5432", ``, "example.com:5432"},
+		{checks.Heartbeat, "", `{"expected_every_s":3600}`, "heartbeat"},
+		{checks.Heartbeat, "heartbeat", `{"expected_every_s":60,"grace_s":0}`, "heartbeat"},
 	}
 	for _, c := range cases {
 		target, _, cfgJSON, err := checks.Normalize(c.typ, c.target, json.RawMessage(c.cfg))
@@ -479,6 +481,14 @@ func TestNormalizeRejectsBadInput(t *testing.T) {
 		{checks.SSL, "example.com", `{"warn_days":91}`},
 		{checks.TCP, "example.com", `{}`}, // port required
 		{checks.TCP, "example.com:80", `{"warn_days":3}`},
+		{checks.Heartbeat, "", `{}`}, // expected_every_s required
+		{checks.Heartbeat, "", `{"expected_every_s":59}`},
+		{checks.Heartbeat, "", `{"expected_every_s":604801}`},
+		{checks.Heartbeat, "", `{"expected_every_s":3600,"grace_s":-1}`},
+		{checks.Heartbeat, "", `{"expected_every_s":3600,"grace_s":86401}`},
+		{checks.Heartbeat, "https://example.com", `{"expected_every_s":3600}`}, // no target
+		{checks.Heartbeat, "", `{"expected_every_s":3600,"keyword":"x"}`},
+		{checks.HTTP, "https://example.com", `{"expected_every_s":3600}`},
 		{checks.HTTP, "http://127.0.0.1/", `{}`},
 		{checks.HTTP, "http://localhost/", `{}`},
 		{checks.TCP, "169.254.169.254:80", `{}`},

@@ -62,6 +62,11 @@ type Monitor struct {
 	CreatedAt time.Time       `json:"created_at"`
 	UpdatedAt time.Time       `json:"updated_at"`
 	State     *State          `json:"state,omitempty"`
+	// LastPingAt is set for heartbeat monitors once the monitored job has pinged.
+	LastPingAt *time.Time `json:"last_ping_at,omitempty"`
+	// PingToken is returned exactly once, when a heartbeat monitor is created or its token rotated. Only its
+	// hash is stored. The ping URL is /hb/<token>.
+	PingToken string `json:"ping_token,omitempty"`
 }
 
 // Input is a create request.
@@ -194,6 +199,8 @@ func validateRegions(regions, known []string) ([]string, error) {
 func (s *Service) resolveCheck(ctx context.Context, typ checks.Type, target string) error {
 	var host string
 	switch typ {
+	case checks.Heartbeat:
+		return nil
 	case checks.HTTP, checks.Keyword:
 		t, err := safenet.ParseHTTPTarget(target)
 		if err != nil {
@@ -223,16 +230,28 @@ type resolved struct {
 	timeout      int
 	cfg          json.RawMessage
 	regions      []string
+	expected     int // heartbeat only
+	grace        int // heartbeat only
 }
 
 // build validates a full monitor definition and returns its canonical form.
 func (s *Service) build(ctx context.Context, tx pgx.Tx, typ checks.Type, name, target string, interval, timeoutS int, cfg json.RawMessage, regions []string, lim planLimits) (*resolved, error) {
-	if typ == "heartbeat" {
-		return nil, invalid("heartbeat monitors are not available yet")
-	}
 	name, err := validateName(name)
 	if err != nil {
 		return nil, err
+	}
+	if typ == checks.Heartbeat {
+		_, c, cfgJSON, err := checks.Normalize(typ, target, cfg)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s", ErrInvalid, strings.TrimPrefix(err.Error(), checks.ErrInvalidConfig.Error()+": "))
+		}
+		known, err := knownRegions(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		// Heartbeats are passive; the interval column only mirrors the expected period (capped at one day).
+		return &resolved{name: name, target: "heartbeat", interval: min(c.ExpectedEveryS, MaxInterval), timeout: DefaultTimeout,
+			cfg: cfgJSON, regions: known, expected: c.ExpectedEveryS, grace: *c.GraceS}, nil
 	}
 	norm, _, cfgJSON, err := checks.Normalize(typ, target, cfg)
 	if err != nil {
@@ -267,13 +286,15 @@ func (s *Service) build(ctx context.Context, tx pgx.Tx, typ checks.Type, name, t
 	return &resolved{name: name, target: norm, interval: interval, timeout: timeoutS, cfg: cfgJSON, regions: regs}, nil
 }
 
-const selectCols = `m.id, m.name, m.type, m.target, m.interval_s, m.timeout_s, m.config, m.regions, m.paused, m.created_at, m.updated_at, ms.status, ms.since`
+const selectCols = `m.id, m.name, m.type, m.target, m.interval_s, m.timeout_s, m.config, m.regions, m.paused, m.created_at, m.updated_at, ms.status, ms.since, hb.last_ping_at`
+
+const fromClause = ` FROM monitors m LEFT JOIN monitor_state ms ON ms.monitor_id = m.id LEFT JOIN heartbeats hb ON hb.monitor_id = m.id`
 
 func scan(row pgx.Row) (*Monitor, error) {
 	var m Monitor
 	var status *string
 	var since *time.Time
-	if err := row.Scan(&m.ID, &m.Name, &m.Type, &m.Target, &m.IntervalS, &m.TimeoutS, &m.Config, &m.Regions, &m.Paused, &m.CreatedAt, &m.UpdatedAt, &status, &since); err != nil {
+	if err := row.Scan(&m.ID, &m.Name, &m.Type, &m.Target, &m.IntervalS, &m.TimeoutS, &m.Config, &m.Regions, &m.Paused, &m.CreatedAt, &m.UpdatedAt, &status, &since, &m.LastPingAt); err != nil {
 		return nil, err
 	}
 	if status != nil && since != nil {
@@ -283,7 +304,7 @@ func scan(row pgx.Row) (*Monitor, error) {
 }
 
 func (s *Service) fetch(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*Monitor, error) {
-	m, err := scan(tx.QueryRow(ctx, `SELECT `+selectCols+` FROM monitors m LEFT JOIN monitor_state ms ON ms.monitor_id = m.id WHERE m.id = $1`, id))
+	m, err := scan(tx.QueryRow(ctx, `SELECT `+selectCols+fromClause+` WHERE m.id = $1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -322,10 +343,49 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (*Mon
 			id, p.TenantID, r.name, in.Type, r.target, r.interval, r.timeout, r.cfg, r.regions, in.Paused, s.now()); err != nil {
 			return err
 		}
+		token := ""
+		if in.Type == string(checks.Heartbeat) {
+			var hash []byte
+			token, hash = newPingToken()
+			if _, err := tx.Exec(ctx, `INSERT INTO heartbeats (monitor_id, tenant_id, token_hash, expected_every_s, grace_s) VALUES ($1, $2, $3, $4, $5)`,
+				id, p.TenantID, hash, r.expected, r.grace); err != nil {
+				return err
+			}
+		}
 		if err := audit(ctx, tx, p, "monitor.create", id); err != nil {
 			return err
 		}
 		out, err = s.fetch(ctx, tx, id)
+		if out != nil {
+			out.PingToken = token
+		}
+		return err
+	})
+	return out, err
+}
+
+// RotatePingToken replaces a heartbeat monitor's secret ping token (the old URL stops working at once).
+func (s *Service) RotatePingToken(ctx context.Context, p *auth.Principal, id uuid.UUID) (*Monitor, error) {
+	if err := s.require(p, rbac.MonitorWrite); err != nil {
+		return nil, err
+	}
+	var out *Monitor
+	err := tenant.ForTenant(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
+		token, hash := newPingToken()
+		tag, err := tx.Exec(ctx, `UPDATE heartbeats SET token_hash = $2 WHERE monitor_id = $1`, id, hash)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrNotFound
+		}
+		if err := audit(ctx, tx, p, "monitor.heartbeat_token_rotate", id); err != nil {
+			return err
+		}
+		out, err = s.fetch(ctx, tx, id)
+		if out != nil {
+			out.PingToken = token
+		}
 		return err
 	})
 	return out, err
@@ -355,7 +415,7 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, after uuid.UUID, 
 	limit = min(limit, maxPageSize)
 	out := []Monitor{}
 	err := tenant.ForTenant(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+selectCols+` FROM monitors m LEFT JOIN monitor_state ms ON ms.monitor_id = m.id
+		rows, err := tx.Query(ctx, `SELECT `+selectCols+fromClause+`
 			WHERE m.id > $1 ORDER BY m.id LIMIT $2`, after, limit+1)
 		if err != nil {
 			return err
@@ -425,6 +485,11 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, id uuid.UUID, p
 		if _, err := tx.Exec(ctx, `UPDATE monitors SET name = $2, target = $3, interval_s = $4, timeout_s = $5, config = $6, regions = $7, paused = $8, updated_at = $9 WHERE id = $1`,
 			id, r.name, r.target, r.interval, r.timeout, r.cfg, r.regions, paused, s.now()); err != nil {
 			return err
+		}
+		if cur.Type == string(checks.Heartbeat) {
+			if _, err := tx.Exec(ctx, `UPDATE heartbeats SET expected_every_s = $2, grace_s = $3 WHERE monitor_id = $1`, id, r.expected, r.grace); err != nil {
+				return err
+			}
 		}
 		if err := audit(ctx, tx, p, "monitor.update", id); err != nil {
 			return err

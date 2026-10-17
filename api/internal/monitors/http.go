@@ -28,6 +28,20 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/monitors/{id}", h.auth.Authed(rbac.MonitorRead, h.get))
 	mux.HandleFunc("PATCH /v1/monitors/{id}", h.auth.Authed(rbac.MonitorWrite, h.update))
 	mux.HandleFunc("DELETE /v1/monitors/{id}", h.auth.Authed(rbac.MonitorWrite, h.delete))
+	mux.HandleFunc("POST /v1/monitors/{id}/rotate-token", h.auth.Authed(rbac.MonitorWrite, h.rotate))
+}
+
+func (h *Handler) rotate(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	m, err := h.svc.RotatePingToken(r.Context(), p, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	auth.WriteJSON(w, http.StatusOK, m)
 }
 
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {

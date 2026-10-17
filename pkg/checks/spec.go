@@ -24,19 +24,23 @@ const (
 	Keyword Type = "keyword"
 	SSL     Type = "ssl"
 	TCP     Type = "tcp"
+	// Heartbeat monitors are passive: the monitored job pings Vel; workers never run them.
+	Heartbeat Type = "heartbeat"
 )
 
 // Config is the per-type configuration stored (normalised, defaults filled) with the monitor.
 type Config struct {
-	Method        string `json:"method,omitempty"`
-	StatusMin     int    `json:"status_min,omitempty"`
-	StatusMax     int    `json:"status_max,omitempty"`
-	MaxRedirects  *int   `json:"max_redirects,omitempty"`
-	Keyword       string `json:"keyword,omitempty"`
-	KeywordAbsent bool   `json:"keyword_absent,omitempty"`
-	CaseSensitive bool   `json:"case_sensitive,omitempty"`
-	MaxBodyBytes  int64  `json:"max_body_bytes,omitempty"`
-	WarnDays      int    `json:"warn_days,omitempty"`
+	Method         string `json:"method,omitempty"`
+	StatusMin      int    `json:"status_min,omitempty"`
+	StatusMax      int    `json:"status_max,omitempty"`
+	MaxRedirects   *int   `json:"max_redirects,omitempty"`
+	Keyword        string `json:"keyword,omitempty"`
+	KeywordAbsent  bool   `json:"keyword_absent,omitempty"`
+	CaseSensitive  bool   `json:"case_sensitive,omitempty"`
+	MaxBodyBytes   int64  `json:"max_body_bytes,omitempty"`
+	WarnDays       int    `json:"warn_days,omitempty"`
+	ExpectedEveryS int    `json:"expected_every_s,omitempty"`
+	GraceS         *int   `json:"grace_s,omitempty"`
 }
 
 // Limits.
@@ -58,10 +62,11 @@ func invalid(format string, a ...any) error {
 
 // allowedFields lists which JSON keys each type accepts.
 var allowedFields = map[Type][]string{
-	HTTP:    {"method", "status_min", "status_max", "max_redirects"},
-	Keyword: {"status_min", "status_max", "max_redirects", "keyword", "keyword_absent", "case_sensitive", "max_body_bytes"},
-	SSL:     {"warn_days"},
-	TCP:     {},
+	HTTP:      {"method", "status_min", "status_max", "max_redirects"},
+	Keyword:   {"status_min", "status_max", "max_redirects", "keyword", "keyword_absent", "case_sensitive", "max_body_bytes"},
+	SSL:       {"warn_days"},
+	TCP:       {},
+	Heartbeat: {"expected_every_s", "grace_s"},
 }
 
 // Normalize validates target and configuration for typ and returns the canonical target string and the
@@ -162,6 +167,21 @@ func Normalize(typ Type, target string, raw json.RawMessage) (string, Config, js
 		}
 		if cfg.WarnDays < 1 || cfg.WarnDays > 90 {
 			return "", Config{}, nil, invalid("warn_days must be between 1 and 90")
+		}
+	case Heartbeat:
+		if target != "" && target != "heartbeat" {
+			return "", Config{}, nil, invalid("heartbeat monitors have no target")
+		}
+		norm = "heartbeat"
+		if cfg.ExpectedEveryS < 60 || cfg.ExpectedEveryS > 604800 {
+			return "", Config{}, nil, invalid("expected_every_s must be between 60 and 604800 (one week)")
+		}
+		if cfg.GraceS == nil {
+			g := 60
+			cfg.GraceS = &g
+		}
+		if *cfg.GraceS < 0 || *cfg.GraceS > 86400 {
+			return "", Config{}, nil, invalid("grace_s must be between 0 and 86400")
 		}
 	case TCP:
 		t, err := safenet.ParseHostPort(target, 0)
