@@ -10,13 +10,17 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/vel-app/vel/api/internal/auth"
 	"github.com/vel-app/vel/api/internal/config"
+	"github.com/vel-app/vel/api/internal/gateway"
+	"github.com/vel-app/vel/api/internal/jobs"
 	"github.com/vel-app/vel/api/internal/monitors"
+	"github.com/vel-app/vel/api/internal/scheduler"
 	"github.com/vel-app/vel/pkg/buildinfo"
 	"github.com/vel-app/vel/pkg/httpsec"
 	"github.com/vel-app/vel/pkg/safenet"
@@ -83,8 +87,56 @@ func main() {
 	authServer := auth.NewServer(svc, log)
 	monitorHandler := monitors.NewHandler(monitors.NewService(pool, safenet.NewDialer()), authServer)
 	handler := newHandler(authServer.Routes, monitorHandler.Routes)
-	if err := httpsec.Serve(ctx, httpsec.NewServer(cfg.Addr, handler), log); err != nil {
+
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	serve := func(name string, f func() error) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := f(); err != nil {
+				errs <- fmt.Errorf("%s: %w", name, err)
+				stop()
+			}
+		}()
+	}
+
+	if cfg.SchedulerEnabled() {
+		sysPool, err := pgxpool.New(ctx, cfg.SystemDSN)
+		if err != nil {
+			log.Error("system database pool", "err", err)
+			os.Exit(1)
+		}
+		defer sysPool.Close()
+		store := jobs.NewStore(sysPool)
+		go scheduler.New(store, log).Run(ctx)
+
+		reloader, err := gateway.NewCertReloader(cfg.GatewayCert, cfg.GatewayKey)
+		if err != nil {
+			log.Error("gateway certificate", "err", err)
+			os.Exit(1)
+		}
+		clientCAs, err := gateway.LoadClientCAs(cfg.GatewayClientCA)
+		if err != nil {
+			log.Error("gateway client CA", "err", err)
+			os.Exit(1)
+		}
+		gwSrv := httpsec.NewServer(cfg.GatewayAddr, gateway.New(store, sysPool, log).Handler())
+		gwSrv.TLSConfig = gateway.TLSConfig(reloader.GetCertificate, clientCAs)
+		serve("gateway", func() error { return httpsec.ServeTLS(ctx, gwSrv, log) })
+	} else {
+		log.Warn("VEL_SYSTEM_DSN not set: scheduler and worker gateway are disabled")
+	}
+
+	serve("api", func() error { return httpsec.Serve(ctx, httpsec.NewServer(cfg.Addr, handler), log) })
+	wg.Wait()
+	close(errs)
+	var failed bool
+	for err := range errs {
 		log.Error("server failed", "err", err)
+		failed = true
+	}
+	if failed {
 		os.Exit(1)
 	}
 }
