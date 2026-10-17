@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/vel-app/vel/api/internal/monitorstate"
 	"github.com/vel-app/vel/api/internal/quorum"
 	"github.com/vel-app/vel/pkg/checks"
 )
@@ -55,7 +56,7 @@ func (s *Store) Enqueue(ctx context.Context, limit int) (int, error) {
 		WITH due AS (
 		  SELECT m.id, m.tenant_id, m.regions, m.interval_s, m.next_run_at
 		    FROM monitors m JOIN tenants t ON t.id = m.tenant_id AND t.status = 'active'
-		   WHERE NOT m.paused AND m.next_run_at <= $1
+		   WHERE NOT m.paused AND m.type <> 'heartbeat' AND m.next_run_at <= $1
 		   ORDER BY m.next_run_at LIMIT $2
 		     FOR UPDATE OF m SKIP LOCKED
 		), bumped AS (
@@ -203,13 +204,9 @@ type regionState struct {
 }
 
 func (s *Store) evaluate(ctx context.Context, tx pgx.Tx, tenantID, monitorID uuid.UUID, regions []string, interval time.Duration, now time.Time) (quorum.Decision, error) {
-	if _, err := tx.Exec(ctx, `INSERT INTO monitor_state (monitor_id, tenant_id, status, since) VALUES ($1, $2, 'unknown', $3) ON CONFLICT (monitor_id) DO NOTHING`,
-		monitorID, tenantID, now); err != nil {
-		return quorum.Decision{}, err
-	}
 	// Row lock: results for one monitor are evaluated one at a time.
-	var prev string
-	if err := tx.QueryRow(ctx, `SELECT status FROM monitor_state WHERE monitor_id = $1 FOR UPDATE`, monitorID).Scan(&prev); err != nil {
+	prev, err := monitorstate.Lock(ctx, tx, tenantID, monitorID, now)
+	if err != nil {
 		return quorum.Decision{}, err
 	}
 	// Only results inside the freshness window can matter; the time bound also prunes partitions.
@@ -240,18 +237,7 @@ func (s *Store) evaluate(ctx context.Context, tx pgx.Tx, tenantID, monitorID uui
 	if err != nil {
 		return d, err
 	}
-	if d.Changed {
-		if _, err := tx.Exec(ctx, `UPDATE monitor_state SET status = $2, since = $3, region_results = $4, updated_at = $3 WHERE monitor_id = $1`,
-			monitorID, string(d.Status), now, snap); err != nil {
-			return d, err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO monitor_events (tenant_id, monitor_id, from_status, to_status, at, region_results) VALUES ($1, $2, $3, $4, $5, $6)`,
-			tenantID, monitorID, prev, string(d.Status), now, snap); err != nil {
-			return d, err
-		}
-		return d, nil
-	}
-	_, err = tx.Exec(ctx, `UPDATE monitor_state SET region_results = $2, updated_at = $3 WHERE monitor_id = $1`, monitorID, snap, now)
+	_, err = monitorstate.Apply(ctx, tx, tenantID, monitorID, prev, string(d.Status), now, snap)
 	return d, err
 }
 

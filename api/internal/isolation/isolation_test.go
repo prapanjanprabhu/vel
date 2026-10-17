@@ -815,3 +815,25 @@ func TestPreAuthFunctionsAreRestrictedToApiRole(t *testing.T) {
 		t.Fatalf("status page read auth_challenges: %v", err)
 	}
 }
+
+func TestMaintenanceFunctionIsNotCallableByThePublicStatusRole(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	q := `SELECT vel_in_maintenance($1, now())`
+	for name, p := range map[string]*pgxpool.Pool{"api": w.env.API, "system": w.env.System} {
+		if _, err := p.Exec(ctx, q, w.a.monitor); err != nil {
+			t.Errorf("%s role must be able to evaluate maintenance windows: %v", name, err)
+		}
+	}
+	_, err := w.env.StatusPage.Exec(ctx, q, w.a.monitor)
+	expectCode(t, err, sqlstateInsufficientPrivilege, "status page role calling vel_in_maintenance")
+
+	// The function runs as the caller, so a tenant-scoped caller can only ever see its own windows.
+	must(t, w.env.Admin, `INSERT INTO maintenance_windows (tenant_id, name, starts_at, ends_at) VALUES ($1, 'b-window', now() - interval '1 hour', now() + interval '1 hour')`, w.b.tenant)
+	var covered bool
+	if err := tenant.ForTenant(ctx, w.env.API, w.a.tenant, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, q, w.a.monitor).Scan(&covered)
+	}); err != nil || covered {
+		t.Fatalf("tenant B's window must not cover tenant A's monitor: covered=%v err=%v", covered, err)
+	}
+}

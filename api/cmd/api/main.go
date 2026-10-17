@@ -12,13 +12,17 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/vel-app/vel/api/internal/auth"
 	"github.com/vel-app/vel/api/internal/config"
 	"github.com/vel-app/vel/api/internal/gateway"
+	"github.com/vel-app/vel/api/internal/heartbeat"
+	"github.com/vel-app/vel/api/internal/incidents"
 	"github.com/vel-app/vel/api/internal/jobs"
+	"github.com/vel-app/vel/api/internal/maintenance"
 	"github.com/vel-app/vel/api/internal/monitors"
 	"github.com/vel-app/vel/api/internal/scheduler"
 	"github.com/vel-app/vel/pkg/buildinfo"
@@ -86,7 +90,9 @@ func main() {
 
 	authServer := auth.NewServer(svc, log)
 	monitorHandler := monitors.NewHandler(monitors.NewService(pool, safenet.NewDialer()), authServer)
-	handler := newHandler(authServer.Routes, monitorHandler.Routes)
+	incidentHandler := incidents.NewHandler(incidents.NewService(pool), authServer)
+	maintenanceHandler := maintenance.NewHandler(maintenance.NewService(pool), authServer)
+	routes := []func(*http.ServeMux){authServer.Routes, monitorHandler.Routes, incidentHandler.Routes, maintenanceHandler.Routes}
 
 	errs := make(chan error, 2)
 	var wg sync.WaitGroup
@@ -109,7 +115,19 @@ func main() {
 		}
 		defer sysPool.Close()
 		store := jobs.NewStore(sysPool)
-		go scheduler.New(store, log).Run(ctx)
+		hb := heartbeat.NewStore(sysPool)
+		processor := incidents.NewProcessor(sysPool, log)
+		routes = append(routes, heartbeat.NewHandler(hb, cfg.Auth.TrustedProxies, log).Routes)
+		go scheduler.New(store, log,
+			scheduler.Task{Name: "heartbeat-sweep", Every: 10 * time.Second, Run: func(ctx context.Context) error { _, err := hb.Sweep(ctx); return err }},
+			scheduler.Task{Name: "incidents", Every: 5 * time.Second, Run: func(ctx context.Context) error {
+				st, err := processor.Run(ctx)
+				if st.Opened+st.Resolved+st.Swept > 0 {
+					log.Info("incidents processed", "opened", st.Opened, "resolved", st.Resolved, "swept", st.Swept, "suppressed", st.Suppressed)
+				}
+				return err
+			}},
+		).Run(ctx)
 
 		reloader, err := gateway.NewCertReloader(cfg.GatewayCert, cfg.GatewayKey)
 		if err != nil {
@@ -128,6 +146,7 @@ func main() {
 		log.Warn("VEL_SYSTEM_DSN not set: scheduler and worker gateway are disabled")
 	}
 
+	handler := newHandler(routes...) // after the scheduler block, which may add the public heartbeat routes
 	serve("api", func() error { return httpsec.Serve(ctx, httpsec.NewServer(cfg.Addr, handler), log) })
 	wg.Wait()
 	close(errs)
