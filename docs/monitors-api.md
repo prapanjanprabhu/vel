@@ -29,5 +29,11 @@ Rules enforced identically by the API and by every worker (`pkg/checks.Normalize
 
 Errors: `422 invalid_monitor` (message explains), `402 plan_limit` (monitor count or minimum interval), `404 not_found`, plus the standard auth errors. Free plan: 5 monitors, 5-minute minimum interval; Team: 50 monitors, 1 minute.
 
+## Reading results (used by the dashboard)
+- `GET /v1/monitors/{id}/results?limit=&before=`: newest first; `limit` default 50, max 500; `before` is an RFC 3339 cursor (the `checked_at` of the last row of the previous page). Rows: `checked_at, region, ok, status_code, latency_ms, ttfb_ms, error_class, cert_not_after`.
+- `GET /v1/monitors/{id}/uptime?hours=`: `hours` 1-168 (default 24) -> `{hours, checks, ok, uptime_pct, avg_latency_ms, p95_latency_ms, by_region[{region,checks,ok}]}`. `uptime_pct` is `null` (not 0 or 100) when there are no checks yet.
+
+Both need `monitor:read`, are tenant-scoped by RLS and return 404 for unknown or foreign monitors.
+
 ## Check results (worker output, Step 6 stores them)
 `ok`, `status_code`, `latency_ms`, `ttfb_ms`, `error_class` ∈ `status | keyword | timeout | dns | connect | blocked | redirect | response_too_large | tls | tls_expired | tls_expiring | tls_hostname | tls_untrusted | invalid | internal`, `cert_not_after`, `bytes`, `detail` (≤ 200 chars, never raw network errors).

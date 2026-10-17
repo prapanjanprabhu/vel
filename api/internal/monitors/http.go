@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -29,6 +30,62 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /v1/monitors/{id}", h.auth.Authed(rbac.MonitorWrite, h.update))
 	mux.HandleFunc("DELETE /v1/monitors/{id}", h.auth.Authed(rbac.MonitorWrite, h.delete))
 	mux.HandleFunc("POST /v1/monitors/{id}/rotate-token", h.auth.Authed(rbac.MonitorWrite, h.rotate))
+	mux.HandleFunc("GET /v1/monitors/{id}/results", h.auth.Authed(rbac.MonitorRead, h.results))
+	mux.HandleFunc("GET /v1/monitors/{id}/uptime", h.auth.Authed(rbac.MonitorRead, h.uptime))
+}
+
+func (h *Handler) results(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	limit := 0
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			auth.WriteError(w, http.StatusBadRequest, "invalid_input", "Invalid limit.")
+			return
+		}
+		limit = n
+	}
+	var before time.Time
+	if v := q.Get("before"); v != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			auth.WriteError(w, http.StatusBadRequest, "invalid_input", "before must be an RFC 3339 time.")
+			return
+		}
+		before = t
+	}
+	rs, err := h.svc.Results(r.Context(), p, id, limit, before)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	auth.WriteJSON(w, http.StatusOK, map[string]any{"results": rs})
+}
+
+func (h *Handler) uptime(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	hours := 0
+	if v := r.URL.Query().Get("hours"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			auth.WriteError(w, http.StatusBadRequest, "invalid_input", "Invalid hours.")
+			return
+		}
+		hours = n
+	}
+	u, err := h.svc.Uptime(r.Context(), p, id, hours)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	auth.WriteJSON(w, http.StatusOK, u)
 }
 
 func (h *Handler) rotate(w http.ResponseWriter, r *http.Request, p *auth.Principal) {

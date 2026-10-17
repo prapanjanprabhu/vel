@@ -27,3 +27,5 @@ web/out/
 .idea/
 .DS_Store
 Thumbs.db
+web/tsconfig.tsbuildinfo
+web/next-env.d.ts
