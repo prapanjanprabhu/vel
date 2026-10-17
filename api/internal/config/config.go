@@ -42,6 +42,11 @@ type API struct {
 
 	// SMTP is the outgoing mail server for e-mail alerts; nil disables e-mail channels.
 	SMTP *send.SMTPConfig
+
+	// LinkKey signs acknowledge/resolve links (required with the scheduler); LinkKeyPrevious still verifies
+	// links issued before a rotation.
+	LinkKey         []byte
+	LinkKeyPrevious [][]byte
 }
 
 // SchedulerEnabled reports whether this process should run the scheduler and worker gateway.
@@ -142,6 +147,22 @@ func LoadAPI(e Env) (*API, error) {
 		if cfg.GatewayAddr == cfg.Addr {
 			return nil, errors.New("VEL_GATEWAY_ADDR must differ from VEL_API_ADDR")
 		}
+		linkKey, err := e.required("VEL_LINK_KEY")
+		if err != nil {
+			return nil, err
+		}
+		if cfg.LinkKey, err = decodeKey("VEL_LINK_KEY", linkKey); err != nil {
+			return nil, err
+		}
+		if prev, err := e.value("VEL_LINK_KEY_PREVIOUS"); err != nil {
+			return nil, err
+		} else if prev != "" {
+			k, err := decodeKey("VEL_LINK_KEY_PREVIOUS", prev)
+			if err != nil {
+				return nil, err
+			}
+			cfg.LinkKeyPrevious = append(cfg.LinkKeyPrevious, k)
+		}
 	}
 
 	if addr := strings.TrimSpace(e.Getenv("VEL_SMTP_ADDR")); addr != "" {
@@ -169,4 +190,12 @@ func LoadAPI(e Env) (*API, error) {
 		}
 	}
 	return cfg, nil
+}
+
+func decodeKey(name, v string) ([]byte, error) {
+	k, err := hex.DecodeString(v)
+	if err != nil || len(k) < 32 {
+		return nil, fmt.Errorf("%s must be at least 32 bytes of hex", name)
+	}
+	return k, nil
 }

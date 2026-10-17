@@ -19,7 +19,12 @@ do_test() {
   if [ "$(go env CGO_ENABLED)" = "1" ]; then each go test -race -count=1 ./...; else each go test -count=1 ./...; fi
 }
 do_lint() { each staticcheck ./...; (cd "$ROOT" && for m in "${MODULES[@]}"; do (cd "$m" && golangci-lint run --config "$ROOT/.golangci.yml" ./...); done); }
-do_sec()  { each gosec -quiet ./...; each govulncheck ./...; (cd "$ROOT" && gitleaks detect --no-banner --redact --config .gitleaks.toml); }
+do_sec()  { each gosec -quiet ./...; each govulncheck ./...; (cd "$ROOT" && gitleaks detect --no-banner --redact --config .gitleaks.toml)
+  # History is clean; also scan what is about to be committed (new files are invisible to the history scan).
+  if [ -d "$ROOT/.git" ] && ! (cd "$ROOT" && git diff --cached --quiet); then
+    (cd "$ROOT" && gitleaks git --staged --no-banner --redact --config .gitleaks.toml)
+  fi
+}
 
 case "$cmd" in
   fmt) do_fmt ;; vet) do_vet ;; test) do_test ;; lint) do_lint ;; sec) do_sec ;;

@@ -45,6 +45,7 @@ type Dispatcher struct {
 	keys        *envelope.Keyring
 	out         send.Deliverer
 	baseURL     string
+	links       LinkIssuer
 	log         *slog.Logger
 	now         func() time.Time
 	Concurrency int
@@ -57,6 +58,14 @@ func NewDispatcher(pool *pgxpool.Pool, keys *envelope.Keyring, out send.Delivere
 
 // SetClock replaces the time source (tests).
 func (d *Dispatcher) SetClock(now func() time.Time) { d.now = now }
+
+// LinkIssuer creates signed acknowledge/resolve links for a delivery (implemented by links.Service).
+type LinkIssuer interface {
+	Issue(ctx context.Context, tx pgx.Tx, tenantID, incidentID, deliveryID uuid.UUID, action, recipient string, issuedAt time.Time) (string, error)
+}
+
+// SetLinks enables signed acknowledge/resolve links in incident notifications.
+func (d *Dispatcher) SetLinks(l LinkIssuer) { d.links = l }
 
 var severityRank = map[string]int{"minor": 1, "major": 2, "critical": 3}
 
@@ -182,6 +191,22 @@ func (d *Dispatcher) fanoutOne(ctx context.Context, eventID, tenantID, incidentI
 				}
 			}
 		}
+		// A new incident also starts the escalation policies its routes point at; the escalation engine takes
+		// over from here (and stops as soon as someone acknowledges).
+		if kind == send.Opened {
+			tag, err := tx.Exec(ctx, `
+				INSERT INTO incident_escalations (tenant_id, incident_id, policy_id, next_at)
+				SELECT DISTINCT r.tenant_id, $2::uuid, r.policy_id, $3::timestamptz
+				  FROM alert_routes r
+				 WHERE r.tenant_id = $1 AND r.policy_id IS NOT NULL
+				   AND (r.monitor_id IS NULL OR r.monitor_id = $4)
+				   AND CASE r.min_severity WHEN 'minor' THEN 1 WHEN 'major' THEN 2 ELSE 3 END <= $5
+				ON CONFLICT (incident_id, policy_id) DO NOTHING`, tenantID, incidentID, now, monitor, severityRank[severity])
+			if err != nil {
+				return err
+			}
+			created += int(tag.RowsAffected())
+		}
 		_, err = tx.Exec(ctx, `UPDATE incident_event_fanout SET routed = $2 WHERE event_id = $1`, eventID, created)
 		return err
 	})
@@ -299,6 +324,9 @@ func (d *Dispatcher) load(ctx context.Context, c claimed) (kind string, cfg []by
 				_ = tx.QueryRow(ctx, `SELECT at, body FROM incident_events WHERE id = $1`, *c.event).Scan(&m.At, &m.Detail)
 			}
 			m.Link = d.baseURL + "/incidents/" + c.incident.String()
+			if err := d.attachLinks(ctx, tx, c, &m); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -342,4 +370,32 @@ func (d *Dispatcher) record(ctx context.Context, id uuid.UUID, sql string, args 
 	if _, err := d.pool.Exec(context.WithoutCancel(ctx), sql, append([]any{id}, args...)...); err != nil {
 		d.log.Error("cannot record delivery outcome", "delivery", id, "err", err)
 	}
+}
+
+// attachLinks adds single-use links to incident notifications: acknowledge + resolve while the incident is
+// open, resolve only once somebody has acknowledged it. Links are keyed by delivery, so retries reuse them.
+func (d *Dispatcher) attachLinks(ctx context.Context, tx pgx.Tx, c claimed, m *send.Message) error {
+	if d.links == nil || c.incident == nil || m.State == "resolved" {
+		return nil
+	}
+	recipient := "channel:" + c.channel.String()
+	var issuedAt time.Time
+	if err := tx.QueryRow(ctx, `SELECT created_at FROM notification_deliveries WHERE id = $1`, c.id).Scan(&issuedAt); err != nil {
+		return err
+	}
+	if c.kind == send.Opened && m.State == "open" {
+		tok, err := d.links.Issue(ctx, tx, c.tenant, *c.incident, c.id, "acknowledge", recipient, issuedAt)
+		if err != nil {
+			return err
+		}
+		m.AckLink = d.baseURL + "/l/" + tok
+	}
+	if c.kind == send.Opened || c.kind == send.Acknowledged || c.kind == send.Mitigated {
+		tok, err := d.links.Issue(ctx, tx, c.tenant, *c.incident, c.id, "resolve", recipient, issuedAt)
+		if err != nil {
+			return err
+		}
+		m.ResolveLink = d.baseURL + "/l/" + tok
+	}
+	return nil
 }
