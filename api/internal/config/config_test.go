@@ -188,3 +188,26 @@ func TestAuditAnchoringConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestSecurityWatchConfig(t *testing.T) {
+	v := good()
+	cfg, err := config.LoadAPI(env(v, nil))
+	if err != nil || cfg.SecurityCTAPI != "https://crt.sh" || cfg.SecurityRDAPBootstrap != "https://data.iana.org/rdap/dns.json" {
+		t.Fatalf("defaults: %+v %v", cfg, err)
+	}
+	v["VEL_CT_API"] = "https://ct.example.test"
+	if cfg, err = config.LoadAPI(env(v, nil)); err != nil || cfg.SecurityCTAPI != "https://ct.example.test" {
+		t.Fatalf("configured: %+v %v", cfg, err)
+	}
+	for _, bad := range []map[string]string{
+		{"VEL_CT_API": "http://crt.sh"}, {"VEL_CT_API": "https://u:p@crt.sh"}, {"VEL_RDAP_BOOTSTRAP": "ftp://x"}, {"VEL_RDAP_BOOTSTRAP": "nonsense"},
+	} {
+		v := good()
+		for k, val := range bad {
+			v[k] = val
+		}
+		if _, err := config.LoadAPI(env(v, nil)); err == nil {
+			t.Errorf("%v must be rejected", bad)
+		}
+	}
+}

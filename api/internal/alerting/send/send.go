@@ -52,6 +52,10 @@ const (
 	Resolved     = "resolved"
 	Verification = "verification"
 	Test         = "test"
+
+	// SecurityFinding and SecurityDigest are security-watch notifications (not incidents).
+	SecurityFinding = "security_finding"
+	SecurityDigest  = "security_digest"
 )
 
 // Message is what a channel is asked to deliver.
@@ -63,6 +67,7 @@ type Message struct {
 	Severity    string
 	State       string
 	MonitorName string
+	Domain      string // watched domain (security notifications)
 	Detail      string
 	At          time.Time
 	Link        string // dashboard URL for the incident
@@ -236,6 +241,10 @@ func headline(m Message) string {
 		return "Incident mitigated"
 	case Resolved:
 		return "Incident resolved"
+	case SecurityFinding:
+		return "Security finding"
+	case SecurityDigest:
+		return "Weekly security digest"
 	case Test:
 		return "Test notification"
 	case Verification:
@@ -254,6 +263,9 @@ func plainText(m Message) string {
 	fmt.Fprintf(&b, "%s: %s\n", headline(m), clean(m.Title, 300))
 	if m.MonitorName != "" {
 		fmt.Fprintf(&b, "Monitor: %s\n", clean(m.MonitorName, 200))
+	}
+	if m.Domain != "" {
+		fmt.Fprintf(&b, "Domain: %s\n", clean(m.Domain, 253))
 	}
 	if m.Severity != "" {
 		fmt.Fprintf(&b, "Severity: %s\n", clean(m.Severity, 20))
@@ -387,6 +399,9 @@ func (s *HTTPSender) SendSlack(ctx context.Context, raw json.RawMessage, m Messa
 	if m.MonitorName != "" {
 		fmt.Fprintf(&b, "\nMonitor: %s", slackEscaper.Replace(clean(m.MonitorName, 200)))
 	}
+	if m.Domain != "" {
+		fmt.Fprintf(&b, "\nDomain: %s", slackEscaper.Replace(clean(m.Domain, 253)))
+	}
 	if m.Detail != "" {
 		fmt.Fprintf(&b, "\n%s", slackEscaper.Replace(clean(m.Detail, 1000)))
 	}
@@ -427,6 +442,7 @@ type WebhookPayload struct {
 	CreatedAt time.Time        `json:"created_at"`
 	Incident  *WebhookIncident `json:"incident,omitempty"`
 	Monitor   *WebhookMonitor  `json:"monitor,omitempty"`
+	Security  *WebhookSecurity `json:"security,omitempty"`
 	Detail    string           `json:"detail,omitempty"`
 	Link      string           `json:"link,omitempty"`
 	// AcknowledgeURL and ResolveURL are single-use, expiring links. Opening them shows a confirmation page;
@@ -443,6 +459,13 @@ type WebhookIncident struct {
 	State    string    `json:"state"`
 }
 
+// WebhookSecurity describes a security finding or digest.
+type WebhookSecurity struct {
+	Domain   string `json:"domain,omitempty"`
+	Title    string `json:"title"`
+	Severity string `json:"severity,omitempty"`
+}
+
 // WebhookMonitor describes the monitor.
 type WebhookMonitor struct {
 	Name string `json:"name"`
@@ -456,8 +479,16 @@ func (s *HTTPSender) SendWebhook(ctx context.Context, raw json.RawMessage, m Mes
 	}
 	p := WebhookPayload{ID: m.DeliveryID, Type: "incident." + m.Kind, CreatedAt: m.At, Detail: clean(m.Detail, 1000), Link: m.Link,
 		AcknowledgeURL: m.AckLink, ResolveURL: m.ResolveLink}
-	if m.Kind == Test {
+	switch m.Kind {
+	case Test:
 		p.Type = "test"
+	case SecurityFinding:
+		p.Type = "security.finding"
+	case SecurityDigest:
+		p.Type = "security.digest"
+	}
+	if m.Kind == SecurityFinding || m.Kind == SecurityDigest {
+		p.Security = &WebhookSecurity{Domain: clean(m.Domain, 253), Title: clean(m.Title, 300), Severity: m.Severity}
 	}
 	if m.IncidentID != uuid.Nil {
 		p.Incident = &WebhookIncident{ID: m.IncidentID, Title: clean(m.Title, 300), Severity: m.Severity, State: m.State}

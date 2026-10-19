@@ -60,7 +60,7 @@ func TestRolesAreStrictlyNested(t *testing.T) {
 	all := []rbac.Permission{
 		rbac.MonitorRead, rbac.MonitorWrite, rbac.IncidentRead, rbac.IncidentWrite, rbac.StatusPageRead,
 		rbac.StatusPageWrite, rbac.AlertRead, rbac.AlertWrite, rbac.OnCallRead, rbac.OnCallWrite,
-		rbac.MemberRead, rbac.MemberManage,
+		rbac.SecurityRead, rbac.SecurityWrite, rbac.SecurityManage, rbac.MemberRead, rbac.MemberManage,
 		rbac.APIKeyManage, rbac.AuditRead, rbac.BillingManage, rbac.TenantDelete,
 	}
 	for i := 1; i < len(order); i++ {

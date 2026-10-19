@@ -266,3 +266,78 @@ export interface AuditReport {
   problem?: { seq: number; reason: string };
   anchors: { hours_checked: number; hours_anchored_in_bitcoin: number; issues: { hour: string; kind: string; detail: string }[] };
 }
+
+export interface SecurityVerification {
+  method: "dns_txt" | "http_file";
+  record_type?: string;
+  name?: string;
+  value: string;
+  path?: string;
+}
+
+export interface SecurityDomain {
+  id: string;
+  hostname: string;
+  method: "dns_txt" | "http_file";
+  verified: boolean;
+  verified_at: string | null;
+  last_checked_at: string | null;
+  created_at: string;
+  dns_record_types: string[];
+  port_check_enabled: boolean;
+  open_findings: number;
+  header_score: number | null;
+  tls_grade: string | null;
+  domain_expires_at: string | null;
+  verification?: SecurityVerification;
+}
+
+export interface SecurityRule {
+  id: string;
+  severity: string;
+  title: string;
+  detail?: string;
+  points?: number;
+}
+
+export interface SecurityDetail {
+  domain: SecurityDomain;
+  dns: { taken_at: string; records: Record<string, string[]> } | null;
+  tls: { taken_at: string; grade: string; details: { score: number; rules: SecurityRule[] } } | null;
+  headers: { taken_at: string; score: number; details: { rules: SecurityRule[] } } | null;
+  expiry: { registrable: string; expires_at: string; registrar: string | null; checked_at: string } | null;
+  certificates: { serial: string; issuer: string; not_before: string | null; names: string[]; baseline: boolean }[];
+  ports: { taken_at: string; open: number[] } | null;
+  urls: { id: string; path: string; mode: "static" | "dynamic"; status: number | null; seen_at: string | null }[];
+  schedule: { check: string; last_run_at: string | null; last_ok: boolean | null; last_error: string | null; next_run_at: string }[];
+}
+
+export type FindingStatus = "open" | "acknowledged" | "resolved" | "false_positive";
+
+export interface SecurityFinding {
+  id: string;
+  domain_id: string;
+  hostname: string;
+  source: string;
+  rule: string;
+  severity: "low" | "medium" | "high";
+  title: string;
+  evidence: { detail?: string } & Record<string, unknown>;
+  auto_resolve: boolean;
+  status: FindingStatus;
+  first_seen_at: string;
+  last_seen_at: string;
+  status_note: string | null;
+}
+
+export interface SecuritySettings {
+  min_severity: "low" | "medium" | "high";
+  digest_enabled: boolean;
+  channel_ids: string[];
+}
+
+export interface SecurityDigest {
+  id: string;
+  period_start: string;
+  body: { summary: string };
+}
