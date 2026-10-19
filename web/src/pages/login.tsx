@@ -2,6 +2,7 @@ import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+import { AuthLayout } from "@/components/AuthLayout";
 import { Button, ErrorBox, Field } from "@/components/ui";
 import { errorMessage, post } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -81,11 +82,10 @@ export default function Login() {
   }
 
   return (
-    <main className="mx-auto max-w-sm px-4 py-16">
+    <AuthLayout title="Sign in to Vel" subtitle="Welcome back. Use your password and authenticator code, or a passkey.">
       <Head>
         <title>Sign in · Vel</title>
       </Head>
-      <h1 className="mb-6 text-2xl font-bold">Sign in to Vel</h1>
       <form onSubmit={submit} className="space-y-4" aria-label="Sign in">
         {error && <ErrorBox message={error} />}
         {mfaToken ? (
@@ -110,11 +110,11 @@ export default function Login() {
           </>
         )}
       </form>
-      <p className="mt-6 text-sm">
+      <p className="mt-8 text-sm text-slate-600 dark:text-slate-400">
         New to Vel? <Link href="/register">Create an account</Link>
         <span aria-hidden="true"> · </span>
         <Link href="/verify">Verify an audit proof</Link>
       </p>
-    </main>
+    </AuthLayout>
   );
 }

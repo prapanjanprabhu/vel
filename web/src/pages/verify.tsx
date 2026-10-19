@@ -1,6 +1,7 @@
 import Head from "next/head";
 import Link from "next/link";
 import { useState, type ChangeEvent } from "react";
+import { VelMark } from "@/components/VelMark";
 import { Badge, Button, Card, ErrorBox, Notice, TextArea } from "@/components/ui";
 import { parseBundle, verifyBundle, type Bundle, type Verdict } from "@/lib/auditverify";
 
@@ -43,11 +44,16 @@ export default function Verify() {
   const ok = result && result.verdict.entryHashOk && result.verdict.inBatchOk && result.verdict.ots !== "mismatch" && result.verdict.ots !== "unreadable";
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-8">
+    <main className="mx-auto max-w-3xl px-4 py-10">
+      <div className="aurora-layer" aria-hidden="true" />
+      <div className="mb-6 flex items-center gap-2.5">
+        <VelMark className="size-8" />
+        <span className="text-lg font-semibold tracking-tight">Vel</span>
+      </div>
       <Head>
         <title>Verify an audit proof · Vel</title>
       </Head>
-      <h1 className="mb-1 text-2xl font-bold">Verify an audit proof</h1>
+      <h1 className="mb-2 text-3xl font-semibold tracking-tight">Verify an audit proof</h1>
       <p className="mb-4 text-slate-600 dark:text-slate-400">
         Vel records every change in a tamper-evident log. Each hour, all entries are hashed into a Merkle tree and the root is timestamped in Bitcoin through OpenTimestamps. Paste a proof bundle (downloaded from the Audit log page by a team admin) to check it here. The bundle is processed in your browser and never uploaded.
       </p>

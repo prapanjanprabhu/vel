@@ -6,6 +6,7 @@ import { Sparkline } from "@/components/Sparkline";
 import { Badge, Button, Card, Empty, ErrorBox, Loading, MonitorBadge, Notice, PageHeader, Table, td } from "@/components/ui";
 import { del, errorMessage, patch, post } from "@/lib/api";
 import { formatMs, formatPct, formatTime, relativeTime } from "@/lib/format";
+import { useDialogs } from "@/components/dialogs";
 import { useSession } from "@/lib/session";
 import type { CheckResult, Monitor, Uptime } from "@/lib/types";
 import { useQuery } from "@/lib/useQuery";
@@ -17,6 +18,7 @@ export default function MonitorPage() {
   const raw = router.query.id;
   const id = typeof raw === "string" && UUID.test(raw) ? raw : null;
   const { can } = useSession();
+  const { confirm } = useDialogs();
   const [hours, setHours] = useState(24);
   const monitor = useQuery<Monitor>(id ? `/v1/monitors/${id}` : null, 15000);
   const uptime = useQuery<Uptime>(id ? `/v1/monitors/${id}/uptime?hours=${hours}` : null, 30000);
@@ -54,12 +56,13 @@ export default function MonitorPage() {
                   <Button
                     variant="danger"
                     onClick={() => {
-                      if (window.confirm(`Delete "${m.name}" and all of its results?`)) {
+                      void confirm({ title: `Delete "${m.name}"?`, description: "Its check history and open incidents' links are deleted. This cannot be undone.", confirmLabel: "Delete monitor", danger: true }).then((ok) => {
+                        if (!ok) return;
                         void act(async () => {
                           await del(`/v1/monitors/${m.id}`);
                           await router.replace("/monitors");
                         });
-                      }
+                      });
                     }}
                   >
                     Delete

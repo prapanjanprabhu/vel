@@ -4,6 +4,7 @@ import { ScheduleForm } from "@/components/ScheduleForm";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, Select, Table, td } from "@/components/ui";
 import { del, errorMessage, post } from "@/lib/api";
 import { formatTime, fromLocalInput, toLocalInput } from "@/lib/format";
+import { useDialogs } from "@/components/dialogs";
 import { useSession } from "@/lib/session";
 import type { Member, Schedule, Shift } from "@/lib/types";
 import { useQuery } from "@/lib/useQuery";
@@ -51,6 +52,7 @@ export default function OnCall() {
 }
 
 function ScheduleCard({ schedule: s, members, emails, canWrite, onChange }: { schedule: Schedule; members: Member[]; emails: Map<string, string>; canWrite: boolean; onChange: () => void }) {
+  const { confirm } = useDialogs();
   const [editing, setEditing] = useState(false);
   const [showShifts, setShowShifts] = useState(false);
   const [error, setError] = useState("");
@@ -110,7 +112,9 @@ function ScheduleCard({ schedule: s, members, emails, canWrite, onChange }: { sc
             <Button
               variant="danger"
               onClick={() => {
-                if (window.confirm(`Delete schedule "${s.name}"? Escalation steps that use it will skip.`)) void run(() => del(`/v1/oncall/schedules/${s.id}`));
+                void confirm({ title: `Delete schedule "${s.name}"?`, description: "Escalation steps that use it will be skipped.", confirmLabel: "Delete", danger: true }).then((ok) => {
+                  if (ok) void run(() => del(`/v1/oncall/schedules/${s.id}`));
+                });
               }}
             >
               Delete
