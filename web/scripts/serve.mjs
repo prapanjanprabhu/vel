@@ -40,12 +40,22 @@ export function resolveFile(root, urlPath) {
   return null;
 }
 
-export function createHandler({ root, api, headers }) {
+export function createHandler({ root, api, headers, redirectLoopback = false }) {
   const rootAbs = resolve(root);
   const apiUrl = new URL(api);
   return (req, res) => {
     const url = req.url ?? "/";
     const withHeaders = (extra = {}) => ({ ...headers, ...extra });
+
+    // The API accepts requests only from its configured origin (http://localhost:PORT in development). Opening the
+    // app by IP address would make every sign-in fail with "cross-origin request refused", so send the browser to the
+    // right name instead.
+    const host = (req.headers.host ?? "").toLowerCase();
+    if (redirectLoopback && (host.startsWith("127.0.0.1") || host.startsWith("[::1]"))) {
+      res.writeHead(308, withHeaders({ Location: `http://localhost:${host.split(":").pop()}${url}`, "Cache-Control": "no-store" }));
+      res.end();
+      return;
+    }
 
     if (PROXIED.some((p) => url.startsWith(p))) {
       const upstream = httpRequest(
@@ -105,7 +115,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     delete headers["Strict-Transport-Security"];
     headers["Content-Security-Policy"] = headers["Content-Security-Policy"].replace("; upgrade-insecure-requests", "");
   }
-  createServer(createHandler({ root, api, headers })).listen(port, process.env.HOST ?? "127.0.0.1", () => {
+  createServer(createHandler({ root, api, headers, redirectLoopback: true })).listen(port, process.env.HOST ?? "127.0.0.1", () => {
     console.log(`serve: http://${process.env.HOST ?? "127.0.0.1"}:${port} (API ${api})`);
   });
 }

@@ -98,6 +98,7 @@ export const del = (path: string) => api<void>("DELETE", path);
 /** Human-readable message for any thrown value. */
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) {
+    if (e.code === "bad_origin") return "This address is not allowed to sign in. Open the app at its configured address (http://localhost:3000 when running locally).";
     if (e.code === "rate_limited" && e.retryAfter) return `Too many attempts. Try again in ${e.retryAfter} seconds.`;
     return e.message;
   }
