@@ -69,6 +69,7 @@ func hello(ctx context.Context, dial DialFunc, host string, min, max uint16) (*t
 	}
 	// Verification is done by hand below so a bad certificate can still be described; no application data is
 	// ever sent over this connection, so skipping the built-in check cannot leak anything.
+	// nosemgrep: vel-insecure-tls -- inspection only: no application data is sent and the chain is verified manually in InspectTLS
 	c := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: min, MaxVersion: max, InsecureSkipVerify: true}) // #nosec G402 -- inspection only, chain verified manually below
 	if err := c.HandshakeContext(ctx); err != nil {
 		return nil, err
