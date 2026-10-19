@@ -58,6 +58,10 @@ type API struct {
 	// AuditBitcoinAPI is an Esplora-compatible API used to check Bitcoin attestations against block headers
 	// (VEL_AUDIT_BITCOIN_API, default https://blockstream.info, "off" to trust the calendars' word).
 	AuditBitcoinAPI string
+	// SecurityCTAPI is the crt.sh-compatible Certificate Transparency search used by the security watch
+	// (VEL_CT_API, default https://crt.sh). SecurityRDAPBootstrap is the IANA RDAP bootstrap file
+	// (VEL_RDAP_BOOTSTRAP, default https://data.iana.org/rdap/dns.json). Both are passive third-party services.
+	SecurityCTAPI, SecurityRDAPBootstrap string
 }
 
 // SchedulerEnabled reports whether this process should run the scheduler and worker gateway.
@@ -133,6 +137,18 @@ func LoadAPI(e Env) (*API, error) {
 	}
 	if pu, err := url.Parse(cfg.AuditBitcoinAPI); cfg.AuditBitcoinAPI != "off" && (err != nil || pu.Scheme != "https" || pu.Host == "") {
 		return nil, errors.New("VEL_AUDIT_BITCOIN_API must be an https URL or \"off\"")
+	}
+	for _, v := range []struct {
+		env, def string
+		dst      *string
+	}{{"VEL_CT_API", "https://crt.sh", &cfg.SecurityCTAPI}, {"VEL_RDAP_BOOTSTRAP", "https://data.iana.org/rdap/dns.json", &cfg.SecurityRDAPBootstrap}} {
+		*v.dst = strings.TrimSpace(e.Getenv(v.env))
+		if *v.dst == "" {
+			*v.dst = v.def
+		}
+		if pu, err := url.Parse(*v.dst); err != nil || pu.Scheme != "https" || pu.Host == "" || pu.User != nil {
+			return nil, errors.New(v.env + " must be an https URL")
+		}
 	}
 	cfg.Auth.InsecureCookies = e.Getenv("VEL_INSECURE_COOKIES") == "1"
 	if !cfg.Auth.InsecureCookies && u.Scheme != "https" {

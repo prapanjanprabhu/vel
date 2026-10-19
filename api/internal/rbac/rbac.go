@@ -26,6 +26,9 @@ const (
 	AlertWrite      Permission = "alert:write"
 	OnCallRead      Permission = "oncall:read"
 	OnCallWrite     Permission = "oncall:write"
+	SecurityRead    Permission = "security:read"
+	SecurityWrite   Permission = "security:write"  // triage findings, scan now, watched paths
+	SecurityManage  Permission = "security:manage" // add/verify/remove domains, port-check opt-in, notification settings
 	MemberRead      Permission = "member:read"
 	MemberManage    Permission = "member:manage"
 	APIKeyManage    Permission = "apikey:manage"
@@ -35,15 +38,15 @@ const (
 )
 
 var viewer = []Permission{
-	MonitorRead, IncidentRead, StatusPageRead, AlertRead, OnCallRead, MemberRead,
+	MonitorRead, IncidentRead, StatusPageRead, AlertRead, OnCallRead, SecurityRead, MemberRead,
 }
 
 var member = append(append([]Permission{}, viewer...),
-	MonitorWrite, IncidentWrite, StatusPageWrite, AlertWrite, OnCallWrite,
+	MonitorWrite, IncidentWrite, StatusPageWrite, AlertWrite, OnCallWrite, SecurityWrite,
 )
 
 var admin = append(append([]Permission{}, member...),
-	MemberManage, APIKeyManage, AuditRead,
+	MemberManage, APIKeyManage, AuditRead, SecurityManage,
 )
 
 var owner = append(append([]Permission{}, admin...),

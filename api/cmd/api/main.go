@@ -34,11 +34,13 @@ import (
 	"github.com/vel-app/vel/api/internal/postmortem"
 	"github.com/vel-app/vel/api/internal/rollup"
 	"github.com/vel-app/vel/api/internal/scheduler"
+	"github.com/vel-app/vel/api/internal/security"
 	"github.com/vel-app/vel/api/internal/statuspages"
 	"github.com/vel-app/vel/pkg/auditlog"
 	"github.com/vel-app/vel/pkg/buildinfo"
 	"github.com/vel-app/vel/pkg/httpsec"
 	"github.com/vel-app/vel/pkg/safenet"
+	"github.com/vel-app/vel/pkg/watch"
 )
 
 const maxRequestBody = 1 << 20 // 1 MiB default; specific routes may lower it.
@@ -129,8 +131,12 @@ func main() {
 	statusPages := statuspages.NewService(pool)
 	statusPages.SetReservedHosts(reservedHosts(cfg.Auth.BaseOrigin, cfg.StatusPageHost)...)
 	statusPageHandler := statuspages.NewHandler(statusPages, authServer)
+	watchClient := watch.NewClient(safenet.NewDialer(), cfg.SecurityCTAPI, cfg.SecurityRDAPBootstrap)
+	securitySvc := security.NewService(pool, watchClient)
+	securitySvc.SetReservedHosts(reservedHosts(cfg.Auth.BaseOrigin, cfg.StatusPageHost)...)
+	securityHandler := security.NewHandler(securitySvc, authServer)
 	routes := []func(*http.ServeMux){authServer.Routes, monitorHandler.Routes, incidentHandler.Routes, maintenanceHandler.Routes, alertHandler.Routes,
-		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes, statusPageHandler.Routes,
+		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes, statusPageHandler.Routes, securityHandler.Routes,
 		audit.NewHandler(audit.NewService(pool), authServer, pool, cfg.Auth.TrustedProxies).Routes}
 
 	errs := make(chan error, 2)
@@ -170,6 +176,8 @@ func main() {
 			log.Warn("VEL_AUDIT_CALENDARS not set: audit batches are built but not anchored in Bitcoin")
 		}
 		domainCheck := statuspages.NewRechecker(sysPool, nil, log)
+		scanner := security.NewScanner(sysPool, watchClient, log)
+		digester := security.NewDigester(sysPool, log)
 		signer, err := links.NewSigner(cfg.LinkKey, cfg.LinkKeyPrevious...)
 		if err != nil {
 			log.Error("link signing key", "err", err)
@@ -187,6 +195,21 @@ func main() {
 				if st.Built+st.Stamped+st.Anchored > 0 {
 					log.Info("audit batches processed", "built", st.Built, "stamped", st.Stamped, "upgraded", st.Upgraded, "anchored", st.Anchored)
 				}
+				return err
+			}},
+			scheduler.Task{Name: "security-scan", Every: time.Minute, Run: func(ctx context.Context) error { _, err := scanner.RunDue(ctx, 20); return err }},
+			scheduler.Task{Name: "security-digest", Every: time.Hour, Run: func(ctx context.Context) error {
+				if _, err := digester.Run(ctx); err != nil {
+					return err
+				}
+				_, err := scanner.Prune(ctx)
+				return err
+			}},
+			scheduler.Task{Name: "security-fanout", Every: 5 * time.Second, Run: func(ctx context.Context) error {
+				if _, err := dispatcher.FanoutSecurity(ctx); err != nil {
+					return err
+				}
+				_, err := dispatcher.FanoutDigests(ctx)
 				return err
 			}},
 			scheduler.Task{Name: "escalation", Every: 5 * time.Second, Run: func(ctx context.Context) error { _, err := engine.Run(ctx); return err }},

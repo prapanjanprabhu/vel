@@ -216,6 +216,7 @@ func (d *Dispatcher) fanoutOne(ctx context.Context, eventID, tenantID, incidentI
 type claimed struct {
 	id, tenant, channel uuid.UUID
 	incident, event     *uuid.UUID
+	finding, digest     *uuid.UUID
 	kind                string
 	attempts            int
 }
@@ -236,7 +237,7 @@ func (d *Dispatcher) Deliver(ctx context.Context) (sent, failed, retried int, er
 		)
 		UPDATE notification_deliveries n SET attempts = n.attempts + 1, next_attempt_at = $3
 		  FROM picked WHERE n.id = picked.id
-		RETURNING n.id, n.tenant_id, n.channel_id, n.incident_id, n.event_id, n.kind, n.attempts`,
+		RETURNING n.id, n.tenant_id, n.channel_id, n.incident_id, n.event_id, n.kind, n.attempts, n.finding_id, n.digest_id`,
 		now, 50, now.Add(claimLease))
 	if err != nil {
 		return 0, 0, 0, err
@@ -244,7 +245,7 @@ func (d *Dispatcher) Deliver(ctx context.Context) (sent, failed, retried int, er
 	var batch []claimed
 	for rows.Next() {
 		var c claimed
-		if err := rows.Scan(&c.id, &c.tenant, &c.channel, &c.incident, &c.event, &c.kind, &c.attempts); err != nil {
+		if err := rows.Scan(&c.id, &c.tenant, &c.channel, &c.incident, &c.event, &c.kind, &c.attempts, &c.finding, &c.digest); err != nil {
 			rows.Close()
 			return 0, 0, 0, err
 		}
@@ -308,6 +309,10 @@ func (d *Dispatcher) load(ctx context.Context, c claimed) (kind string, cfg []by
 			m.Code = string(plain)
 		case send.Test:
 			m.Title = "This is a test notification from Vel"
+		case send.SecurityFinding, send.SecurityDigest:
+			if err := d.loadSecurity(ctx, tx, c, &m); err != nil {
+				return err
+			}
 		default:
 			if c.incident == nil {
 				return errors.New("incident delivery without incident")
