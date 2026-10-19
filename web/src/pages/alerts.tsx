@@ -4,12 +4,14 @@ import { Badge, Button, Card, Empty, ErrorBox, Field, Loading, Notice, PageHeade
 import { del, errorMessage, post } from "@/lib/api";
 import { buildChannelConfig, emptyChannelFields, type ChannelFields } from "@/lib/channels";
 import { formatTime } from "@/lib/format";
+import { useDialogs } from "@/components/dialogs";
 import { useSession } from "@/lib/session";
 import type { AlertRoute, Channel, Delivery, EscalationPolicy, Monitor, Severity } from "@/lib/types";
 import { useQuery } from "@/lib/useQuery";
 
 export default function Alerts() {
   const { can } = useSession();
+  const { confirm } = useDialogs();
   const channels = useQuery<{ channels: Channel[] }>("/v1/alert-channels", 20000);
   const routes = useQuery<{ routes: AlertRoute[] }>("/v1/alert-routes");
   const policies = useQuery<{ policies: EscalationPolicy[] }>("/v1/escalation-policies");
@@ -74,7 +76,9 @@ export default function Alerts() {
                       <Button
                         variant="danger"
                         onClick={() => {
-                          if (window.confirm(`Delete channel "${c.name}"?`)) void run(() => del(`/v1/alert-channels/${c.id}`), channels.reload);
+                          void confirm({ title: `Delete channel "${c.name}"?`, description: "Alert routes that use it stop notifying.", confirmLabel: "Delete", danger: true }).then((ok) => {
+                            if (ok) void run(() => del(`/v1/alert-channels/${c.id}`), channels.reload);
+                          });
                         }}
                       >
                         Delete

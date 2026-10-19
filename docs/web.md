@@ -37,3 +37,9 @@ Behind TLS set `VEL_WEB_TLS_FRONTED=1` to keep HSTS and `upgrade-insecure-reques
 - Server text is only ever rendered as React children. Do not add `dangerouslySetInnerHTML`, inline `<script>`/`<style>`, `style=` attributes or event-handler attributes (lint and `check:export` fail).
 - Secrets shown once (API keys, recovery codes, webhook secrets, heartbeat URLs) live in component state only.
 - New dependencies: pin the exact version, justify it in the PR, keep `connect-src`/`font-src`/`img-src` at `'self'`.
+
+## Design system and look and feel (ADR-0025)
+- Tokens, themes, gradients and motion: `web/src/styles/globals.css`. Components: `web/src/components/ui.tsx` (kit), `AppShell.tsx` (sidebar, account menu), `AuthLayout.tsx` + `HeroScene.tsx` (three.js globe, sign-in pages only), `dialogs.tsx` (`useDialogs().confirm/ask`), `toast.tsx` (`useToast().push`), `ThemeToggle.tsx`.
+- Theme: light, dark or system, chosen from the header; applied before first paint by `/theme.js`.
+- Everything must keep the CSP intact: no inline script or style, including from libraries. `npm run check:export` enforces it for the exported HTML; when adding a Radix component, also load the page in a real browser and watch for `securitypolicyviolation` events (modal Radix dialogs and the toast viewport needed workarounds, see the ADR).
+- Live end-to-end check of the whole product against a running stack: `node scripts/e2e-smoke.mjs` (registers a throwaway team, exercises monitors, SSRF refusals, worker results, incidents, alerts, maintenance, status page, audit verification, security watch and CSRF/CSP checks).

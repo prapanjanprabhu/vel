@@ -3,6 +3,7 @@ import { AppShell } from "@/components/AppShell";
 import { Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, Select } from "@/components/ui";
 import { del, errorMessage, post, put } from "@/lib/api";
 import { validatePolicy } from "@/lib/policy";
+import { useDialogs } from "@/components/dialogs";
 import { useSession } from "@/lib/session";
 import type { Channel, EscalationPolicy, EscalationStep, Member, Schedule } from "@/lib/types";
 import { useQuery } from "@/lib/useQuery";
@@ -15,6 +16,7 @@ interface Targets {
 
 export default function Escalation() {
   const { can } = useSession();
+  const { confirm } = useDialogs();
   const policies = useQuery<{ policies: EscalationPolicy[] }>("/v1/escalation-policies");
   const schedules = useQuery<{ schedules: Schedule[] }>("/v1/oncall/schedules");
   const members = useQuery<{ members: Member[] }>("/v1/members");
@@ -30,7 +32,7 @@ export default function Escalation() {
   };
 
   async function remove(p: EscalationPolicy) {
-    if (!window.confirm(`Delete policy "${p.name}"?`)) return;
+    if (!(await confirm({ title: `Delete policy "${p.name}"?`, description: "Alert routes that use it will no longer escalate.", confirmLabel: "Delete", danger: true }))) return;
     setError("");
     try {
       await del(`/v1/escalation-policies/${p.id}`);

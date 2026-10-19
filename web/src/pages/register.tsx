@@ -2,6 +2,7 @@ import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useState, type FormEvent } from "react";
+import { AuthLayout } from "@/components/AuthLayout";
 import { Button, ErrorBox, Field } from "@/components/ui";
 import { errorMessage, post } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -31,11 +32,10 @@ export default function Register() {
   }
 
   return (
-    <main className="mx-auto max-w-sm px-4 py-16">
+    <AuthLayout title="Create your Vel account" subtitle="Free to start. You will be the owner of a new team.">
       <Head>
         <title>Create account · Vel</title>
       </Head>
-      <h1 className="mb-6 text-2xl font-bold">Create your Vel account</h1>
       <form onSubmit={submit} className="space-y-4" aria-label="Create account">
         {error && <ErrorBox message={error} />}
         <Field label="Team name" value={team} onChange={(e) => setTeam(e.target.value)} required maxLength={80} />
@@ -45,9 +45,9 @@ export default function Register() {
           Create account
         </Button>
       </form>
-      <p className="mt-6 text-sm">
+      <p className="mt-8 text-sm text-slate-600 dark:text-slate-400">
         Already have an account? <Link href="/login">Sign in</Link>
       </p>
-    </main>
+    </AuthLayout>
   );
 }

@@ -3,6 +3,7 @@ import { AppShell } from "@/components/AppShell";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Loading, Notice, PageHeader, Select, TextArea } from "@/components/ui";
 import { del, errorMessage, post, put } from "@/lib/api";
 import { formatTime } from "@/lib/format";
+import { useDialogs } from "@/components/dialogs";
 import { useSession } from "@/lib/session";
 import { toDrafts, validatePage, type ComponentDraft } from "@/lib/statuspage";
 import type { Incident, Monitor, PublicUpdate, StatusDomain, StatusPage } from "@/lib/types";
@@ -118,6 +119,7 @@ function PageForm({ existing, monitors, onDone, onCancel }: { existing?: StatusP
 }
 
 function PageCard({ page, canWrite, onEdit, onChange }: { page: StatusPage; canWrite: boolean; onEdit: () => void; onChange: () => void }) {
+  const { confirm } = useDialogs();
   const [error, setError] = useState("");
   const [host, setHost] = useState("");
   const [showUpdates, setShowUpdates] = useState(false);
@@ -144,7 +146,9 @@ function PageCard({ page, canWrite, onEdit, onChange }: { page: StatusPage; canW
             <Button
               variant="danger"
               onClick={() => {
-                if (window.confirm(`Delete "${page.title}"? Its public updates are deleted too.`)) void run(() => del(`/v1/status-pages/${page.id}`));
+                void confirm({ title: `Delete "${page.title}"?`, description: "The page goes offline and its public updates are deleted.", confirmLabel: "Delete page", danger: true }).then((ok) => {
+                  if (ok) void run(() => del(`/v1/status-pages/${page.id}`));
+                });
               }}
             >
               Delete
