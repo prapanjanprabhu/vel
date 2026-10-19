@@ -118,4 +118,14 @@ describe("API proxy", () => {
     expect(r.status).toBe(502);
     expect(JSON.parse(r.body).error.code).toBe("bad_gateway");
   });
+
+  it("can send IP-address visitors to localhost, where the API's origin check passes", async () => {
+    const redirecting = createServer(createHandler({ root, api: "http://127.0.0.1:9", headers: {}, redirectLoopback: true }));
+    await new Promise((ok) => redirecting.listen(0, "127.0.0.1", ok));
+    const port = redirecting.address().port;
+    const r = await get(port, "/login?x=1");
+    redirecting.close();
+    expect(r.status).toBe(308);
+    expect(r.headers.location).toBe(`http://localhost:${port}/login?x=1`);
+  });
 });
