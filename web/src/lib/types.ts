@@ -414,3 +414,65 @@ export interface BillingSummary {
   billing_configured: boolean;
   has_customer: boolean;
 }
+
+export interface InsightFinding {
+  id: string;
+  severity: "info" | "low" | "medium" | "high";
+  monitor_id?: string;
+  monitor?: string;
+  title: string;
+  detail: string;
+  inputs: Record<string, unknown>;
+}
+
+export interface InsightMonitor {
+  id: string;
+  name: string;
+  type: string;
+  paused: boolean;
+  checks: number;
+  success_rate: number | null;
+  uptime: number | null;
+  downtime_minutes: number;
+  incidents: number;
+  mttr_minutes: number | null;
+  p50_typical_ms: number | null;
+  p95_typical_ms: number | null;
+  p95_worst_ms: number | null;
+  last_incident_at: string | null;
+}
+
+export interface InsightReport {
+  period: { from: string; to: string; days: number };
+  slo: number;
+  totals: { monitors: number; incidents: number; downtime_minutes: number; mttr_minutes: number | null; uptime: number | null; findings: number };
+  monitors: InsightMonitor[];
+  insights: InsightFinding[];
+  clusters: { start: string; end: string | null; monitors: string[]; shared_host?: string; detail: string }[];
+  expiries: { kind: "certificate" | "domain"; subject: string; expires_at: string; days_left: number; severity: string }[];
+  synthetic: { id: string; name: string; runs: number; failures: number; fail_rate: number }[];
+  notes: string[];
+}
+
+export interface InsightDay {
+  date: string;
+  checks: number;
+  success_rate: number | null;
+  p95_ms: number | null;
+  downtime_minutes: number;
+}
+
+export interface InsightAnnotation {
+  kind: "incident" | "maintenance";
+  title: string;
+  start: string;
+  end: string | null;
+  note?: string;
+}
+
+export interface InsightTrend {
+  period: { from: string; to: string; days: number };
+  monitor: string;
+  days: InsightDay[];
+  annotations: InsightAnnotation[];
+}

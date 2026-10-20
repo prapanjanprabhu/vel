@@ -27,6 +27,7 @@ import (
 	"github.com/vel-app/vel/api/internal/gateway"
 	"github.com/vel-app/vel/api/internal/heartbeat"
 	"github.com/vel-app/vel/api/internal/incidents"
+	"github.com/vel-app/vel/api/internal/insights"
 	"github.com/vel-app/vel/api/internal/jobs"
 	"github.com/vel-app/vel/api/internal/links"
 	"github.com/vel-app/vel/api/internal/maintenance"
@@ -142,9 +143,10 @@ func main() {
 	if cfg.BillingSecretKey != "" && len(cfg.BillingPrices) > 0 {
 		billingSessions = billing.NewStripeClient(cfg.BillingAPI, cfg.BillingSecretKey)
 	}
+	insightsHandler := insights.NewHandler(insights.NewService(pool), authServer)
 	billingHandler := billing.NewHandler(billing.NewService(pool, billingSessions, cfg.BillingPrices, cfg.Auth.BaseOrigin), authServer)
 	routes := []func(*http.ServeMux){authServer.Routes, monitorHandler.Routes, incidentHandler.Routes, maintenanceHandler.Routes, alertHandler.Routes,
-		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes, statusPageHandler.Routes, securityHandler.Routes, syntheticHandler.Routes, billingHandler.Routes,
+		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes, statusPageHandler.Routes, securityHandler.Routes, syntheticHandler.Routes, billingHandler.Routes, insightsHandler.Routes,
 		audit.NewHandler(audit.NewService(pool), authServer, pool, cfg.Auth.TrustedProxies).Routes}
 
 	errs := make(chan error, 2)

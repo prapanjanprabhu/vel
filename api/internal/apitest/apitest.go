@@ -28,6 +28,7 @@ import (
 	"github.com/vel-app/vel/api/internal/escalation"
 	"github.com/vel-app/vel/api/internal/heartbeat"
 	"github.com/vel-app/vel/api/internal/incidents"
+	"github.com/vel-app/vel/api/internal/insights"
 	"github.com/vel-app/vel/api/internal/jobs"
 	"github.com/vel-app/vel/api/internal/links"
 	"github.com/vel-app/vel/api/internal/maintenance"
@@ -245,6 +246,9 @@ func New(t *testing.T) *Harness {
 	synthetic.NewHandler(synSvc, srv).Routes(mux)
 	browser := synthetic.NewQueue(env.System, ring)
 	browser.SetClock(clock.Now)
+	insSvc := insights.NewService(env.API)
+	insSvc.SetClock(clock.Now)
+	insights.NewHandler(insSvc, srv).Routes(mux)
 	sessions := &FakeSessions{}
 	billSvc := billing.NewService(env.API, sessions, Prices, Origin)
 	billSvc.SetClock(clock.Now)
