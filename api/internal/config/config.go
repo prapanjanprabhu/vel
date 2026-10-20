@@ -62,6 +62,16 @@ type API struct {
 	// (VEL_CT_API, default https://crt.sh). SecurityRDAPBootstrap is the IANA RDAP bootstrap file
 	// (VEL_RDAP_BOOTSTRAP, default https://data.iana.org/rdap/dns.json). Both are passive third-party services.
 	SecurityCTAPI, SecurityRDAPBootstrap string
+	// Billing (optional; ADR-0027). Empty webhook secrets disable the webhook; without a secret key and prices the
+	// checkout and portal calls are unavailable and plans are managed by the operator.
+	//   VEL_STRIPE_WEBHOOK_SECRETS  comma-separated signing secrets (several during rotation)
+	//   VEL_STRIPE_SECRET_KEY       API key used to create checkout and portal sessions
+	//   VEL_STRIPE_PRICES           plan=price pairs, e.g. team=price_abc,scale=price_def
+	//   VEL_STRIPE_API              API base (default https://api.stripe.com)
+	BillingWebhookSecrets []string
+	BillingSecretKey      string
+	BillingPrices         map[string]string
+	BillingAPI            string
 }
 
 // SchedulerEnabled reports whether this process should run the scheduler and worker gateway.
@@ -149,6 +159,40 @@ func LoadAPI(e Env) (*API, error) {
 		if pu, err := url.Parse(*v.dst); err != nil || pu.Scheme != "https" || pu.Host == "" || pu.User != nil {
 			return nil, errors.New(v.env + " must be an https URL")
 		}
+	}
+	if ws, err := e.value("VEL_STRIPE_WEBHOOK_SECRETS"); err != nil {
+		return nil, err
+	} else {
+		for _, sec := range strings.Split(ws, ",") {
+			if sec = strings.TrimSpace(sec); sec != "" {
+				if len(sec) < 16 {
+					return nil, errors.New("VEL_STRIPE_WEBHOOK_SECRETS entries must be at least 16 characters")
+				}
+				cfg.BillingWebhookSecrets = append(cfg.BillingWebhookSecrets, sec)
+			}
+		}
+	}
+	if cfg.BillingSecretKey, err = e.value("VEL_STRIPE_SECRET_KEY"); err != nil {
+		return nil, err
+	}
+	cfg.BillingPrices = map[string]string{}
+	if pr, err := e.value("VEL_STRIPE_PRICES"); err != nil {
+		return nil, err
+	} else if pr != "" {
+		for _, pair := range strings.Split(pr, ",") {
+			plan, price, ok := strings.Cut(strings.TrimSpace(pair), "=")
+			if !ok || plan == "" || price == "" || plan == "free" {
+				return nil, errors.New("VEL_STRIPE_PRICES must look like team=price_x,scale=price_y (the free plan has no price)")
+			}
+			cfg.BillingPrices[plan] = price
+		}
+	}
+	cfg.BillingAPI = strings.TrimSpace(e.Getenv("VEL_STRIPE_API"))
+	if cfg.BillingAPI == "" {
+		cfg.BillingAPI = "https://api.stripe.com"
+	}
+	if pu, err := url.Parse(cfg.BillingAPI); err != nil || pu.Scheme != "https" || pu.Host == "" || pu.User != nil {
+		return nil, errors.New("VEL_STRIPE_API must be an https URL")
 	}
 	cfg.Auth.InsecureCookies = e.Getenv("VEL_INSECURE_COOKIES") == "1"
 	if !cfg.Auth.InsecureCookies && u.Scheme != "https" {

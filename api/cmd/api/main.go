@@ -21,6 +21,7 @@ import (
 	"github.com/vel-app/vel/api/internal/alerting/send"
 	"github.com/vel-app/vel/api/internal/audit"
 	"github.com/vel-app/vel/api/internal/auth"
+	"github.com/vel-app/vel/api/internal/billing"
 	"github.com/vel-app/vel/api/internal/config"
 	"github.com/vel-app/vel/api/internal/escalation"
 	"github.com/vel-app/vel/api/internal/gateway"
@@ -137,8 +138,13 @@ func main() {
 	securitySvc.SetReservedHosts(reservedHosts(cfg.Auth.BaseOrigin, cfg.StatusPageHost)...)
 	securityHandler := security.NewHandler(securitySvc, authServer)
 	syntheticHandler := synthetic.NewHandler(synthetic.NewService(pool, cfg.Keyring), authServer)
+	var billingSessions billing.Sessions
+	if cfg.BillingSecretKey != "" && len(cfg.BillingPrices) > 0 {
+		billingSessions = billing.NewStripeClient(cfg.BillingAPI, cfg.BillingSecretKey)
+	}
+	billingHandler := billing.NewHandler(billing.NewService(pool, billingSessions, cfg.BillingPrices, cfg.Auth.BaseOrigin), authServer)
 	routes := []func(*http.ServeMux){authServer.Routes, monitorHandler.Routes, incidentHandler.Routes, maintenanceHandler.Routes, alertHandler.Routes,
-		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes, statusPageHandler.Routes, securityHandler.Routes, syntheticHandler.Routes,
+		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes, statusPageHandler.Routes, securityHandler.Routes, syntheticHandler.Routes, billingHandler.Routes,
 		audit.NewHandler(audit.NewService(pool), authServer, pool, cfg.Auth.TrustedProxies).Routes}
 
 	errs := make(chan error, 2)
@@ -180,6 +186,12 @@ func main() {
 		domainCheck := statuspages.NewRechecker(sysPool, nil, log)
 		scanner := security.NewScanner(sysPool, watchClient, log)
 		browserQueue := synthetic.NewQueue(sysPool, cfg.Keyring)
+		billingProc := billing.NewProcessor(sysPool, cfg.BillingWebhookSecrets, cfg.BillingPrices, log)
+		if len(cfg.BillingWebhookSecrets) > 0 {
+			routes = append(routes, billing.NewWebhookHandler(billingProc, cfg.Auth.TrustedProxies, log).Routes)
+		} else {
+			log.Info("VEL_STRIPE_WEBHOOK_SECRETS not set: billing webhooks are disabled and plans are managed by the operator")
+		}
 		digester := security.NewDigester(sysPool, log)
 		signer, err := links.NewSigner(cfg.LinkKey, cfg.LinkKeyPrevious...)
 		if err != nil {
@@ -198,6 +210,13 @@ func main() {
 				if st.Built+st.Stamped+st.Anchored > 0 {
 					log.Info("audit batches processed", "built", st.Built, "stamped", st.Stamped, "upgraded", st.Upgraded, "anchored", st.Anchored)
 				}
+				return err
+			}},
+			scheduler.Task{Name: "billing-reconcile", Every: 10 * time.Minute, Run: func(ctx context.Context) error {
+				if _, err := billingProc.Reconcile(ctx); err != nil {
+					return err
+				}
+				_, err := billingProc.Prune(ctx)
 				return err
 			}},
 			scheduler.Task{Name: "synthetic-schedule", Every: 30 * time.Second, Run: func(ctx context.Context) error { _, err := browserQueue.Schedule(ctx); return err }},

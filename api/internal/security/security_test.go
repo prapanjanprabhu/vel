@@ -191,7 +191,7 @@ func TestPlanLimit(t *testing.T) {
 	if r := owner.Do("POST", "/v1/security/domains", map[string]any{"hostname": "one.example.org"}); r.Code != 201 {
 		t.Fatalf("first: %d %s", r.Code, r.Body)
 	}
-	if r := owner.Do("POST", "/v1/security/domains", map[string]any{"hostname": "two.example.org"}); r.Code != 409 || r.ErrCode() != "plan_limit" {
+	if r := owner.Do("POST", "/v1/security/domains", map[string]any{"hostname": "two.example.org"}); r.Code != 402 || r.ErrCode() != "plan_limit" {
 		t.Fatalf("second on the free plan: %d %s", r.Code, r.Body)
 	}
 }

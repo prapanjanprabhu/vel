@@ -30,7 +30,7 @@ Permissions: **R** `security:read` (viewer+), **W** `security:write` (member+), 
 | Route | Perm | Notes |
 |---|---|---|
 | `GET /domains` | R | Domains with TLS grade, header score, registration expiry, open finding count. Unverified ones include `verification` instructions. |
-| `POST /domains` | M | `{hostname, method: "dns_txt" \| "http_file"}`. 201 with the proof to publish. 422 invalid host, 409 `plan_limit`. |
+| `POST /domains` | M | `{hostname, method: "dns_txt" \| "http_file"}`. 201 with the proof to publish. 422 invalid host, 402 `plan_limit`. |
 | `GET /domains/{id}` | R | Latest DNS records, TLS grade and rules, header score and rules, expiry, CT certificates, ports, watched paths, check schedule. |
 | `PATCH /domains/{id}` | M | `{dns_record_types?: ["A","NS",...], port_check?: bool}`. Port check needs a verified domain. |
 | `DELETE /domains/{id}` | M | Deletes the domain and all its findings and history. |

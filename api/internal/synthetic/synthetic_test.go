@@ -174,7 +174,7 @@ func TestPlanLimit(t *testing.T) {
 	r := owner.Do("POST", "/v1/security/domains", map[string]any{"hostname": "shop.example.org"})
 	h.Prober.SetProof("shop.example.org", watch.Proven)
 	owner.Do("POST", "/v1/security/domains/"+r.Str("id")+"/verify", nil)
-	if c := owner.Do("POST", "/v1/synthetic/checks", map[string]any{"name": "n", "domain_id": r.Str("id"), "definition": rawJSON(plain)}); c.Code != 409 || c.ErrCode() != "plan_limit" {
+	if c := owner.Do("POST", "/v1/synthetic/checks", map[string]any{"name": "n", "domain_id": r.Str("id"), "definition": rawJSON(plain)}); c.Code != 402 || c.ErrCode() != "plan_limit" {
 		t.Fatalf("free plan: %d %s", c.Code, c.Body)
 	}
 	if _, err := h.Env.Admin.Exec(ctx, `UPDATE tenants SET plan_id = 'team'`); err != nil {
@@ -185,7 +185,7 @@ func TestPlanLimit(t *testing.T) {
 			t.Fatalf("check %d: %d %s", i, c.Code, c.Body)
 		}
 	}
-	if c := owner.Do("POST", "/v1/synthetic/checks", map[string]any{"name": "six", "domain_id": r.Str("id"), "definition": rawJSON(plain)}); c.Code != 409 {
+	if c := owner.Do("POST", "/v1/synthetic/checks", map[string]any{"name": "six", "domain_id": r.Str("id"), "definition": rawJSON(plain)}); c.Code != 402 {
 		t.Fatalf("sixth check on the team plan: %d", c.Code)
 	}
 }

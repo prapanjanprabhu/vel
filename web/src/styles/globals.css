@@ -171,3 +171,13 @@ body.scroll-locked { overflow: hidden; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Usage meters (plain <progress>, so no inline styles are needed). */
+.meter { appearance: none; height: 0.5rem; border: 0; border-radius: 9999px; overflow: hidden; background: rgb(100 116 139 / 0.2); }
+.meter::-webkit-progress-bar { background: rgb(100 116 139 / 0.2); border-radius: 9999px; }
+.meter::-webkit-progress-value { background: #6366f1; border-radius: 9999px; }
+.meter::-moz-progress-bar { background: #6366f1; border-radius: 9999px; }
+.meter[data-state="full"]::-webkit-progress-value { background: #f59e0b; }
+.meter[data-state="full"]::-moz-progress-bar { background: #f59e0b; }
+.meter[data-state="over"]::-webkit-progress-value { background: #ef4444; }
+.meter[data-state="over"]::-moz-progress-bar { background: #ef4444; }

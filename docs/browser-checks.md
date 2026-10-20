@@ -28,7 +28,7 @@ At most 20 steps; unknown fields are rejected; each step is limited to 15 s and 
 ## API (`/v1/synthetic`, permissions as on the Security page)
 | Route | Perm | Notes |
 |---|---|---|
-| `POST /checks` | member+ | `{name, domain_id, definition, interval_s (300–86400), timeout_s, regions}`. The domain must be verified. 409 `plan_limit` (free plan: 0, team: 5, scale: 25). |
+| `POST /checks` | member+ | `{name, domain_id, definition, interval_s (300–86400), timeout_s, regions}`. The domain must be verified. 402 `plan_limit` (free plan: 0, team: 5, scale: 25). |
 | `GET /checks`, `GET /checks/{id}` | viewer+ | Includes variable names (never values) and last result. |
 | `PUT /checks/{id}` | member+ | Replaces name, definition, schedule, regions, `paused`. The domain cannot change. |
 | `DELETE /checks/{id}` | member+ | Also deletes variables, queue entries, runs and screenshots. |

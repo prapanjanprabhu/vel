@@ -23,6 +23,7 @@ import (
 	"github.com/vel-app/vel/api/internal/alerting/send"
 	"github.com/vel-app/vel/api/internal/audit"
 	"github.com/vel-app/vel/api/internal/auth"
+	"github.com/vel-app/vel/api/internal/billing"
 	"github.com/vel-app/vel/api/internal/envelope"
 	"github.com/vel-app/vel/api/internal/escalation"
 	"github.com/vel-app/vel/api/internal/heartbeat"
@@ -81,6 +82,8 @@ type Harness struct {
 	Digester  *security.Digester
 	Prober    *FakeProber
 	Browser   *synthetic.Queue
+	Billing   *billing.Processor
+	Sessions  *FakeSessions
 	n         atomic.Int32
 }
 
@@ -242,6 +245,13 @@ func New(t *testing.T) *Harness {
 	synthetic.NewHandler(synSvc, srv).Routes(mux)
 	browser := synthetic.NewQueue(env.System, ring)
 	browser.SetClock(clock.Now)
+	sessions := &FakeSessions{}
+	billSvc := billing.NewService(env.API, sessions, Prices, Origin)
+	billSvc.SetClock(clock.Now)
+	billing.NewHandler(billSvc, srv).Routes(mux)
+	billProc := billing.NewProcessor(env.System, []string{WebhookSecret}, Prices, log)
+	billProc.SetClock(clock.Now)
+	billing.NewWebhookHandler(billProc, nil, log).Routes(mux)
 	scanner := security.NewScanner(env.System, prober, log)
 	scanner.SetClock(clock.Now)
 	digester := security.NewDigester(env.System, log)
@@ -250,7 +260,7 @@ func New(t *testing.T) *Harness {
 	batcher.SetClock(clock.Now)
 	audit.NewHandler(audit.NewService(env.API), srv, env.API, nil).Routes(mux)
 
-	return &Harness{T: t, Env: env, Handler: mux, Clock: clock, Heartbeat: hb, Processor: proc, Incidents: incSvc, Jobs: js, Maint: maint, Alerting: alertSvc, Dispatch: disp, Sender: fake, Engine: engine, Links: linkSvc, Ring: ring, DNS: dns, Batcher: batcher, Security: secSvc, Scanner: scanner, Digester: digester, Prober: prober, Browser: browser}
+	return &Harness{T: t, Env: env, Handler: mux, Clock: clock, Heartbeat: hb, Processor: proc, Incidents: incSvc, Jobs: js, Maint: maint, Alerting: alertSvc, Dispatch: disp, Sender: fake, Engine: engine, Links: linkSvc, Ring: ring, DNS: dns, Batcher: batcher, Security: secSvc, Scanner: scanner, Digester: digester, Prober: prober, Browser: browser, Billing: billProc, Sessions: sessions}
 }
 
 // Client is an HTTP client bound to one identity.

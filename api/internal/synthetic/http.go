@@ -42,7 +42,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrNotFound):
 		auth.WriteError(w, http.StatusNotFound, "not_found", "Not found.")
 	case errors.Is(err, ErrLimit):
-		auth.WriteError(w, http.StatusConflict, "plan_limit", strings.TrimPrefix(err.Error(), ErrLimit.Error()+": "))
+		auth.WriteError(w, http.StatusPaymentRequired, "plan_limit", strings.TrimPrefix(err.Error(), ErrLimit.Error()+": "))
 	case errors.Is(err, ErrTooSoon):
 		w.Header().Set("Retry-After", "60")
 		auth.WriteError(w, http.StatusTooManyRequests, "rate_limited", "A run was requested a moment ago. Try again shortly.")
