@@ -19,13 +19,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/vel-app/vel/api/internal/jobs"
 	"github.com/vel-app/vel/api/internal/pki"
+	"github.com/vel-app/vel/api/internal/synthetic"
 	"github.com/vel-app/vel/pkg/httpsec"
 	"github.com/vel-app/vel/pkg/ratelimit"
+	psynthetic "github.com/vel-app/vel/pkg/synthetic"
 	"github.com/vel-app/vel/pkg/workerapi"
 )
 
@@ -37,10 +40,11 @@ const (
 
 // Gateway serves /w1/*.
 type Gateway struct {
-	store *jobs.Store
-	pool  *pgxpool.Pool // role vel_system (workers registry)
-	log   *slog.Logger
-	now   func() time.Time
+	store   *jobs.Store
+	browser *synthetic.Queue // optional: browser-runner endpoints
+	pool    *pgxpool.Pool    // role vel_system (workers registry)
+	log     *slog.Logger
+	now     func() time.Time
 
 	claimLimit *ratelimit.Limiter // per worker serial
 	mu         sync.Mutex
@@ -64,6 +68,10 @@ func New(store *jobs.Store, pool *pgxpool.Pool, log *slog.Logger) *Gateway {
 		cache:      map[string]registryEntry{}, cacheTTL: registryTTL,
 	}
 }
+
+// SetBrowserQueue enables the browser-runner endpoints. A runner authenticates exactly like a worker (a certificate
+// registered in the workers table) and is confined to its own region.
+func (g *Gateway) SetBrowserQueue(q *synthetic.Queue) { g.browser = q }
 
 // SetCacheTTL changes how long registry lookups (including revocations) are cached; tests use 0.
 func (g *Gateway) SetCacheTTL(d time.Duration) { g.cacheTTL = d }
@@ -89,10 +97,12 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("POST "+workerapi.PathClaim, g.handleClaim)
 	mux.HandleFunc("POST "+workerapi.PathResult, g.handleResult)
 	mux.HandleFunc("POST "+workerapi.PathHeartbeat, g.handleHeartbeat)
+	mux.HandleFunc("POST "+workerapi.PathSyntheticClaim, g.handleBrowserClaim)
+	mux.HandleFunc("POST "+workerapi.PathSyntheticResult, g.handleBrowserResult)
 	return httpsec.Chain(g.authenticate(mux),
 		httpsec.SecureHeaders(httpsec.APIContentSecurityPolicy),
 		httpsec.NoStore(),
-		httpsec.MaxBody(maxBody),
+		bodyLimit,
 	)
 }
 
@@ -245,6 +255,79 @@ func (g *Gateway) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if _, err := g.pool.Exec(r.Context(), `UPDATE workers SET last_seen_at = $2, version = $3 WHERE serial = $1`, id.serial, g.now(), req.Version); err != nil {
 		g.log.Error("heartbeat failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// bodyLimit allows the larger browser-run report (with a failure screenshot) and keeps every other route small.
+func bodyLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := int64(maxBody)
+		if r.URL.Path == workerapi.PathSyntheticResult {
+			n = maxBrowserBody
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, n)
+		next.ServeHTTP(w, r)
+	})
+}
+
+const maxBrowserBody = 1 << 20
+
+func (g *Gateway) handleBrowserClaim(w http.ResponseWriter, r *http.Request) {
+	if g.browser == nil {
+		writeError(w, http.StatusNotFound, "not_enabled")
+		return
+	}
+	id := who(r)
+	if ok, _ := g.claimLimit.Allow(id.serial); !ok {
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusTooManyRequests, "rate_limited")
+		return
+	}
+	var req workerapi.ClaimRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Max < 1 || req.Max > synthetic.MaxClaim {
+		writeError(w, http.StatusBadRequest, "invalid_max")
+		return
+	}
+	jobs, err := g.browser.Claim(r.Context(), id.region, req.Max)
+	if err != nil {
+		g.log.Error("browser claim failed", "err", err, "region", id.region)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	if jobs == nil {
+		jobs = []synthetic.Job{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs})
+}
+
+func (g *Gateway) handleBrowserResult(w http.ResponseWriter, r *http.Request) {
+	if g.browser == nil {
+		writeError(w, http.StatusNotFound, "not_enabled")
+		return
+	}
+	id := who(r)
+	var req struct {
+		LeaseID uuid.UUID         `json:"lease_id"`
+		Result  psynthetic.Result `json:"result"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := g.browser.Complete(r.Context(), id.region, id.name, req.LeaseID, req.Result); err != nil {
+		switch {
+		case errors.Is(err, synthetic.ErrUnknownLease):
+			writeError(w, http.StatusConflict, "unknown_lease")
+		case errors.Is(err, synthetic.ErrBadResult):
+			writeError(w, http.StatusUnprocessableEntity, "invalid_result")
+		default:
+			g.log.Error("browser complete failed", "err", err, "region", id.region)
+			writeError(w, http.StatusInternalServerError, "internal")
+		}
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

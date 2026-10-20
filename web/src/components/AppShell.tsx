@@ -9,6 +9,7 @@ import {
   History,
   LogOut,
   Menu,
+  MousePointerClick,
   PhoneCall,
   Settings,
   ShieldAlert,
@@ -56,6 +57,7 @@ const groups: { heading: string; items: NavItem[] }[] = [
     heading: "Protect",
     items: [
       { href: "/security", label: "Security", Icon: ShieldCheck },
+      { href: "/browser", label: "Browser checks", Icon: MousePointerClick },
       { href: "/audit", label: "Audit log", Icon: History },
     ],
   },

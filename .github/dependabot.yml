@@ -12,3 +12,6 @@ updates:
   - package-ecosystem: docker-compose
     directories: [/deploy/compose]
     schedule: { interval: weekly }
+  - package-ecosystem: npm
+    directories: [/web, /browser-runner]
+    schedule: { interval: weekly }

@@ -95,6 +95,33 @@ jobs:
       - name: Export must satisfy the strict CSP (no inline scripts or styles)
         run: npm run check:export
 
+  browser-runner:
+    name: browser runner (validator parity, address policy, real-browser tests, image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: browser-runner/package-lock.json
+      - name: Install (lockfile only, no lifecycle scripts)
+        working-directory: browser-runner
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install Chromium for the tests
+        working-directory: browser-runner
+        run: npx --no-install playwright-core install --with-deps chromium
+      - name: Tests (shared validator cases, address policy, real browser containment)
+        working-directory: browser-runner
+        run: npm test
+      - name: Image builds and runs as an unprivileged user
+        run: |
+          docker build -f browser-runner/Dockerfile -t vel-browser-runner:ci .
+          test "$(docker run --rm --entrypoint id vel-browser-runner:ci -u)" != "0"
+
   docker-build:
     runs-on: ubuntu-latest
     timeout-minutes: 15

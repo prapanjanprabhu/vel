@@ -1,0 +1,47 @@
+# Browser runner (Step 14, ADR-0026). One runner per region host; it must NOT share a host or network with the
+# database, the API's private listeners or any secret store. Certificates come from `velca` (worker identity).
+#
+#   docker compose -f deploy/compose/browser-runner.yml up -d
+#
+# The hardening below is part of the design, not decoration; the runner is the one component that renders
+# untrusted web pages. Apply deploy/browser-runner/egress.sh on the host as well (network policy).
+name: vel-browser-runner
+
+services:
+  runner:
+    image: vel-browser-runner:dev   # build: docker build -f browser-runner/Dockerfile -t vel-browser-runner:dev .
+    restart: unless-stopped
+    environment:
+      VEL_GATEWAY_URL: ${VEL_GATEWAY_URL:?set the gateway URL}
+      VEL_RUNNER_CERT: /run/secrets/runner_cert
+      VEL_RUNNER_KEY: /run/secrets/runner_key
+      VEL_GATEWAY_CA: /run/secrets/gateway_ca
+      VEL_RUNNER_CONCURRENCY: "1"
+    secrets: [runner_cert, runner_key, gateway_ca]
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777,noexec,nosuid,nodev
+    user: "node"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    pids_limit: 256
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    cpus: 1.5
+    shm_size: 256m
+    ulimits:
+      nofile: { soft: 2048, hard: 2048 }
+    networks: [runner_net]
+    dns: [1.1.1.1, 9.9.9.9]   # public resolvers only: the runner must not see the host's internal DNS
+
+networks:
+  runner_net:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: velrunner0
+
+secrets:
+  runner_cert: { file: ./secrets/runner.crt }
+  runner_key: { file: ./secrets/runner.key }
+  gateway_ca: { file: ./secrets/ca.crt }

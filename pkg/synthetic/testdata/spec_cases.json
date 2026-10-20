@@ -1,0 +1,29 @@
+{
+  "valid": [
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/login?next=%2Fhome\"},{\"action\":\"fill\",\"selector\":\"#email\",\"value\":\"{{TEST_EMAIL}}\"},{\"action\":\"press\",\"key\":\"Enter\"},{\"action\":\"expect_url\",\"contains\":\"/home\"},{\"action\":\"expect_text\",\"text\":\"Hi\"},{\"action\":\"expect_visible\",\"selector\":\"text=Sign out\"},{\"action\":\"click\",\"selector\":\"button.menu\"},{\"action\":\"wait_ms\",\"ms\":5000}]}"
+  ],
+  "invalid": [
+    "{\"steps\":[]}",
+    "{\"steps\":[{\"action\":\"click\",\"selector\":\"a\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"https://evil.example/\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"//evil.example/\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/a/../b\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/a/%2e%2e/b\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/a#frag\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\"},{\"action\":\"evaluate\",\"value\":\"1\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\"},{\"action\":\"click\",\"selector\":\"xpath=//a\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\"},{\"action\":\"click\",\"selector\":\"a >> nth=0\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\"},{\"action\":\"click\",\"selector\":\"js=document.body\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\"},{\"action\":\"fill\",\"selector\":\"a\",\"value\":\"x{{Y}}\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\"},{\"action\":\"fill\",\"selector\":\"a\",\"value\":\"{{lower}}\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\"},{\"action\":\"press\",\"key\":\"F12\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\"},{\"action\":\"wait_ms\",\"ms\":5001}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\"},{\"action\":\"wait_ms\",\"ms\":0}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\",\"selector\":\"a\"}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\",\"unknown\":1}]}",
+    "{\"steps\":[{\"action\":\"goto\",\"path\":\"/\"}],\"extra\":1}",
+    "[]",
+    "null"
+  ]
+}
