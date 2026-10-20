@@ -1,0 +1,6 @@
+.git
+.tools
+**/node_modules
+web/.next
+deploy/compose/secrets
+*.md

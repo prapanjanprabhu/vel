@@ -17,6 +17,10 @@ const (
 	PathClaim     = "/w1/claim"
 	PathResult    = "/w1/result"
 	PathHeartbeat = "/w1/heartbeat"
+
+	// Browser-runner endpoints (same mTLS identity as workers; see ADR-0026).
+	PathSyntheticClaim  = "/w1/synthetic/claim"
+	PathSyntheticResult = "/w1/synthetic/result"
 )
 
 // MaxClaim bounds how many jobs one claim may return.

@@ -341,3 +341,51 @@ export interface SecurityDigest {
   period_start: string;
   body: { summary: string };
 }
+
+export interface BrowserVariable {
+  name: string;
+  is_secret: boolean;
+}
+
+export interface BrowserCheck {
+  id: string;
+  name: string;
+  domain_id: string;
+  hostname: string;
+  definition: { steps: BrowserStep[] };
+  interval_s: number;
+  timeout_s: number;
+  regions: string[];
+  paused: boolean;
+  next_run_at: string;
+  last_run_at: string | null;
+  last_ok: boolean | null;
+  variables: BrowserVariable[];
+  created_at: string;
+}
+
+export interface BrowserStep {
+  action: string;
+  path?: string;
+  selector?: string;
+  value?: string;
+  key?: string;
+  text?: string;
+  contains?: string;
+  ms?: number;
+}
+
+export interface BrowserRun {
+  id: string;
+  region: string;
+  started_at: string;
+  ok: boolean;
+  duration_ms: number | null;
+  ttfb_ms: number | null;
+  lcp_ms: number | null;
+  cls: number | null;
+  failed_step: number | null;
+  error: string | null;
+  steps: { index: number; action: string; ok: boolean; ms: number; error?: string }[];
+  has_screenshot: boolean;
+}
