@@ -42,6 +42,7 @@ const groups: { heading: string; items: NavItem[] }[] = [
     items: [
       { href: "/monitors", label: "Monitors", Icon: Activity },
       { href: "/incidents", label: "Incidents", Icon: ShieldAlert },
+      { href: "/insights", label: "Reports", Icon: TrendingUp },
       { href: "/maintenance", label: "Maintenance", Icon: Wrench },
       { href: "/statuspages", label: "Status pages", Icon: Globe },
     ],
