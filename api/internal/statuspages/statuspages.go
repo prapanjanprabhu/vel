@@ -310,12 +310,18 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (*Pag
 	}
 	var out *Page
 	err = tenant.ForTenant(ctx, s.pool, p.TenantID, func(tx pgx.Tx) error {
-		var n int
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM tenants WHERE id = $1 FOR UPDATE`, p.TenantID); err != nil {
+			return err
+		}
+		var n, limit int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM status_pages`).Scan(&n); err != nil {
 			return err
 		}
-		if n >= MaxPages {
-			return invalid("a team can have at most %d status pages", MaxPages)
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((p.limits->>'status_pages')::int, 0) FROM tenants t JOIN plans p ON p.id = t.plan_id WHERE t.id = $1`, p.TenantID).Scan(&limit); err != nil {
+			return err
+		}
+		if n >= min(limit, MaxPages) {
+			return invalid("your plan allows %d status page(s)", min(limit, MaxPages))
 		}
 		id := uuid.Must(uuid.NewV7())
 		if _, err := tx.Exec(ctx, `INSERT INTO status_pages (id, tenant_id, slug, title, is_public) VALUES ($1, $2, $3, $4, $5)`, id, p.TenantID, in.Slug, in.Title, public); err != nil {

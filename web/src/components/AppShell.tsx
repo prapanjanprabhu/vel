@@ -5,6 +5,7 @@ import {
   Activity,
   BellRing,
   CalendarClock,
+  CreditCard,
   ChevronsUpDown,
   History,
   LogOut,
@@ -61,7 +62,7 @@ const groups: { heading: string; items: NavItem[] }[] = [
       { href: "/audit", label: "Audit log", Icon: History },
     ],
   },
-  { heading: "Account", items: [{ href: "/settings", label: "Settings", Icon: Settings }] },
+  { heading: "Account", items: [{ href: "/billing", label: "Billing", Icon: CreditCard }, { href: "/settings", label: "Settings", Icon: Settings }] },
 ];
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {

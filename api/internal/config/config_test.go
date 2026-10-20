@@ -211,3 +211,30 @@ func TestSecurityWatchConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestBillingConfig(t *testing.T) {
+	cfg, err := config.LoadAPI(env(good(), nil))
+	if err != nil || len(cfg.BillingWebhookSecrets) != 0 || len(cfg.BillingPrices) != 0 || cfg.BillingAPI != "https://api.stripe.com" {
+		t.Fatalf("billing must be off by default: %+v %v", cfg, err)
+	}
+	v := good()
+	v["VEL_STRIPE_WEBHOOK_SECRETS"] = "whsec_aaaaaaaaaaaaaaaa, whsec_bbbbbbbbbbbbbbbb"
+	v["VEL_STRIPE_PRICES"] = "team=price_1, scale=price_2"
+	v["VEL_STRIPE_SECRET_KEY"] = "restricted-key-for-tests"
+	cfg, err = config.LoadAPI(env(v, nil))
+	if err != nil || len(cfg.BillingWebhookSecrets) != 2 || cfg.BillingPrices["scale"] != "price_2" || cfg.BillingSecretKey == "" {
+		t.Fatalf("configured: %+v %v", cfg, err)
+	}
+	for _, bad := range []map[string]string{
+		{"VEL_STRIPE_WEBHOOK_SECRETS": "short"}, {"VEL_STRIPE_PRICES": "team"}, {"VEL_STRIPE_PRICES": "free=price_x"}, {"VEL_STRIPE_PRICES": "=price_x"},
+		{"VEL_STRIPE_API": "http://api.stripe.test"}, {"VEL_STRIPE_API": "https://u:p@api.stripe.test"},
+	} {
+		v := good()
+		for k, val := range bad {
+			v[k] = val
+		}
+		if _, err := config.LoadAPI(env(v, nil)); err == nil {
+			t.Errorf("%v must be rejected", bad)
+		}
+	}
+}

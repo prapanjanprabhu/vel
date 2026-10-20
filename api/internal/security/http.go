@@ -54,7 +54,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrNeedsVerified):
 		auth.WriteError(w, http.StatusConflict, "domain_not_verified", "Verify ownership of the domain first.")
 	case errors.Is(err, ErrLimit):
-		auth.WriteError(w, http.StatusConflict, "plan_limit", strip(ErrLimit))
+		auth.WriteError(w, http.StatusPaymentRequired, "plan_limit", strip(ErrLimit))
 	case errors.Is(err, ErrCheckTooSoon):
 		w.Header().Set("Retry-After", "10")
 		auth.WriteError(w, http.StatusTooManyRequests, "rate_limited", "That was requested a moment ago. Try again shortly.")

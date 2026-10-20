@@ -389,3 +389,28 @@ export interface BrowserRun {
   steps: { index: number; action: string; ok: boolean; ms: number; error?: string }[];
   has_screenshot: boolean;
 }
+
+export interface BillingLimits {
+  monitors: number;
+  min_interval_s: number;
+  status_pages: number;
+  members: number;
+  synthetic_checks: number;
+  security_domains: number;
+}
+
+export interface BillingSummary {
+  plan: string;
+  plan_name: string;
+  limits: BillingLimits;
+  usage: Omit<BillingLimits, "min_interval_s">;
+  over_limit: string[];
+  status: "none" | "incomplete" | "trialing" | "active" | "past_due" | "unpaid" | "canceled";
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  past_due_since: string | null;
+  grace_ends_at: string | null;
+  plans: { id: string; name: string; limits: BillingLimits; available: boolean; current: boolean }[];
+  billing_configured: boolean;
+  has_customer: boolean;
+}

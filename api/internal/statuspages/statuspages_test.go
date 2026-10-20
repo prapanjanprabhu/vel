@@ -135,12 +135,18 @@ func TestSlugsAreGlobalAndLimitedPerTeam(t *testing.T) {
 	if r := page(t, b, "taken-slug"); r.Code != 409 || r.ErrCode() != "slug_taken" {
 		t.Fatalf("slug collision across teams: %d %s", r.Code, r.Body)
 	}
+	if r := page(t, a, "second-on-free"); r.Code != 422 || !strings.Contains(string(r.Body), "plan allows 1") {
+		t.Fatalf("the free plan allows one page: %d %s", r.Code, r.Body)
+	}
+	if _, err := h.Env.Admin.Exec(context.Background(), `UPDATE tenants SET plan_id = 'scale'`); err != nil {
+		t.Fatal(err)
+	}
 	for i := 2; i <= statuspages.MaxPages; i++ {
 		if r := page(t, a, fmt.Sprintf("team-a-%d", i)); r.Code != 201 {
 			t.Fatalf("page %d: %d %s", i, r.Code, r.Body)
 		}
 	}
-	if r := page(t, a, "one-too-many"); r.Code != 422 || !strings.Contains(string(r.Body), "at most") {
+	if r := page(t, a, "one-too-many"); r.Code != 422 || !strings.Contains(string(r.Body), "plan allows") {
 		t.Fatalf("page limit: %d %s", r.Code, r.Body)
 	}
 }
@@ -419,6 +425,9 @@ func TestDomainRulesAndLimits(t *testing.T) {
 	h := apitest.New(t)
 	c := h.User("owner@example.test", "Acme")
 	other := h.User("other@example.test", "Other")
+	if _, err := h.Env.Admin.Exec(context.Background(), `UPDATE tenants SET plan_id = 'scale'`); err != nil {
+		t.Fatal(err)
+	}
 	pid := page(t, c, "acme").Str("id")
 
 	for _, host := range []string{"127.0.0.1", "localhost", "app.example.test", "foo.status.example.test", "no-dots", "a b.example"} {
