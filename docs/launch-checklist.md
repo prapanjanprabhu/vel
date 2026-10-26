@@ -6,7 +6,7 @@ Tick every line before real customers or real data. "Verify" means you ran the c
 - [ ] CI is green on `main`, including the `deploy`, `security` and image jobs.
 - [ ] A release tag exists and its workflow finished: images built, Trivy clean, SBOM attached, signatures present. **UNTESTED** (`release.yml` has not run against real GitHub yet): run it once on a pre-release tag (`v0.1.0-rc1`) and fix what breaks.
 - [ ] `docs/hardening.md` known gaps reviewed. Decide each: fix before launch, or accept in writing.
-- [ ] **Account/password recovery does not exist.** Decide the support process (an operator verifies identity out of band, then resets) or build the flow.
+- [ ] Password reset works end to end with your real SMTP provider (request a link for a test account, receive it, finish it). The support process for a lost authenticator **and** recovery codes is .
 - [ ] `web/public/.well-known/security.txt`: real contact address, expiry date in the future. Mailbox exists and is monitored.
 - [ ] Legal basics for your jurisdiction (terms, privacy policy, data-processing terms, sub-processor list). Not code; do not skip.
 

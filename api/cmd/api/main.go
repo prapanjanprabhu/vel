@@ -105,6 +105,11 @@ func main() {
 			os.Exit(2)
 		}
 	}
+	if mailer != nil {
+		svc.SetMailer(mailer) // password-reset links and change notices
+	} else {
+		log.Warn("SMTP not configured: password-reset e-mails cannot be sent")
+	}
 	alertHandler := alerting.NewHandler(alerting.NewService(pool, cfg.Keyring, mailer != nil), authServer)
 	oncallHandler := oncall.NewHandler(oncall.NewService(pool), authServer)
 	escalationHandler := escalation.NewHandler(escalation.NewService(pool), authServer)
