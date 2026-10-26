@@ -1,0 +1,11 @@
+# One encrypted database backup (see vel-backup.timer). The age PUBLIC key is in /etc/vel/backup.recipient.
+# Copying the files off the host is a separate step (docs/runbooks/backup-restore.md). NOT TESTED on a real host.
+[Unit]
+Description=Vel: encrypted database backup
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c '/opt/vel/scripts/backup-prod.sh /etc/vel/stack.env "$(cat /etc/vel/backup.recipient)" /var/backups/vel'
+Nice=10
+IOSchedulingClass=idle

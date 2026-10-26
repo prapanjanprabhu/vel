@@ -1,0 +1,41 @@
+// Ships container logs to Loki. Reads the Docker json-file logs read-only; it does not use the Docker socket.
+// The compose "tag" option writes the container name into every line as attrs.tag.
+//
+// Vel services log structured JSON and redact secrets by design; this pipeline additionally drops anything that
+// looks like a bearer token or a session cookie as a second line of defence.
+
+local.file_match "containers" {
+  path_targets = [{ __path__ = "/var/lib/docker/containers/*/*-json.log" }]
+}
+
+loki.source.file "containers" {
+  targets    = local.file_match.containers.targets
+  forward_to = [loki.process.docker.receiver]
+}
+
+loki.process "docker" {
+  stage.json {
+    expressions = { stream = "stream", log = "log", tag = "attrs.tag" }
+  }
+  stage.labels {
+    values = { stream = "", service = "tag" }
+  }
+  stage.output {
+    source = "log"
+  }
+  stage.replace {
+    expression = "(?i)(authorization:?\\s*(?:bearer|basic)\\s+)\\S+"
+    replace    = "${1}[redacted]"
+  }
+  stage.replace {
+    expression = "(?i)((?:__Host-)?vel_sid=)[^;\\s\"]+"
+    replace    = "${1}[redacted]"
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

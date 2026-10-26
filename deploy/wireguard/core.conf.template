@@ -1,0 +1,27 @@
+# /etc/wireguard/wg0.conf on the CORE host. wg-quick up wg0   (systemctl enable wg-quick@wg0)
+# Private network 10.8.0.0/24: the core host is 10.8.0.1, each worker, runner and operator laptop gets its own address.
+# Only these peers can reach the worker gateway (:8443) and Grafana (:3000); neither is published on a public interface.
+# Generate keys on each machine with:   umask 077; wg genkey | tee private.key | wg pubkey > public.key
+# The private key is read from a file, never pasted into this config in version control.
+[Interface]
+Address = 10.8.0.1/24
+ListenPort = 51820
+PostUp = wg set %i private-key /etc/wireguard/private.key
+SaveConfig = false
+
+# One block per worker or runner host (region name in the comment). AllowedIPs is exactly that peer's address, so a
+# peer can never claim another peer's address.
+[Peer]
+# worker eu-west
+PublicKey = REPLACE_WITH_WORKER_PUBLIC_KEY
+AllowedIPs = 10.8.0.11/32
+
+[Peer]
+# worker us-east
+PublicKey = REPLACE_WITH_WORKER_PUBLIC_KEY
+AllowedIPs = 10.8.0.12/32
+
+[Peer]
+# operator (Grafana access)
+PublicKey = REPLACE_WITH_OPERATOR_PUBLIC_KEY
+AllowedIPs = 10.8.0.100/32

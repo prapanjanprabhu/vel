@@ -24,3 +24,7 @@ With GNU make installed, `make check`, `make up`, `make semgrep` wrap the same s
 - Pinned GitHub Actions (commit SHAs), base images (digests), tool versions.
 - gofmt, go vet, staticcheck, golangci-lint (forbids the default HTTP client and raw dialing), gosec, govulncheck, Semgrep (`semgrep/vel.yml`), Gitleaks, Trivy, OSV-Scanner, Syft SBOM.
 - Releases: images signed with cosign (keyless) plus SBOM attestation.
+
+## Running and operating it
+- Local development: see the commands above (`scripts/dev-bootstrap.sh`, then the `run-*-dev.sh` scripts and `npm run dev` inside `web/`).
+- Production: `docs/deployment.md` (architecture and first deployment), `docs/launch-checklist.md`, `docs/capacity-and-cost.md`, and the runbooks in `docs/runbooks/`.
