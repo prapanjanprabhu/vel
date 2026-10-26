@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { AppShell } from "@/components/AppShell";
+import { TeamData } from "@/components/TeamLifecycle";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Notice, PageHeader, Select, Table, td } from "@/components/ui";
 import { ApiError, del, errorMessage, post, put, setCsrf } from "@/lib/api";
 import { formatTime } from "@/lib/format";
@@ -18,6 +19,7 @@ export default function Settings() {
         <Contacts />
         {can("admin") && <ApiKeys />}
         <Members />
+        {can("owner") && <TeamData />}
       </div>
     </AppShell>
   );

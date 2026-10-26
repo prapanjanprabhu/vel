@@ -476,3 +476,11 @@ export interface InsightTrend {
   days: InsightDay[];
   annotations: InsightAnnotation[];
 }
+
+export interface TeamState {
+  status: "active" | "deleting";
+  deletion_requested_at: string | null;
+  purge_after: string | null;
+  slug: string;
+  name: string;
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/vel-app/vel/api/internal/httpapi"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,7 +9,7 @@ import (
 )
 
 func TestHealthEndpoints(t *testing.T) {
-	h := newHandler()
+	h := httpapi.New(nil)
 	for _, path := range []string{"/healthz", "/readyz"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -25,7 +26,7 @@ func TestHealthEndpoints(t *testing.T) {
 }
 
 func TestUnknownRouteAndMethod(t *testing.T) {
-	h := newHandler()
+	h := httpapi.New(nil)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nope", nil))

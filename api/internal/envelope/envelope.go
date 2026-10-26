@@ -161,6 +161,12 @@ func (k *Keyring) Rewrap(blob, aad []byte) ([]byte, error) {
 	return k.Seal(pt, aad)
 }
 
+// RewrapDEK re-encrypts a tenant's wrapped data key under the active key. The data key itself is unchanged, so
+// everything encrypted with it stays readable; only the wrapping moves to the new key.
+func (k *Keyring) RewrapDEK(tenantID string, wrapped []byte) ([]byte, error) {
+	return k.Rewrap(wrapped, dekAAD(tenantID))
+}
+
 // DEK is a per-tenant data key.
 type DEK struct{ key []byte }
 

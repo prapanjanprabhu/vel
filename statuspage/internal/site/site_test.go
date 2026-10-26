@@ -102,14 +102,18 @@ func TestGroupIncidents(t *testing.T) {
 // ---- server -----------------------------------------------------------------------------------
 
 type fakeSource struct {
-	pages     map[string]site.PageRef // by slug
-	hosts     map[string]site.PageRef
-	view      *site.View
-	loads     atomic.Int32
-	failLoads atomic.Bool
+	pages       map[string]site.PageRef // by slug
+	hosts       map[string]site.PageRef
+	view        *site.View
+	loads       atomic.Int32
+	failLoads   atomic.Bool
+	failLookups atomic.Bool
 }
 
 func (f *fakeSource) PageBySlug(_ context.Context, s string) (*site.PageRef, error) {
+	if f.failLookups.Load() {
+		return nil, errors.New("db down")
+	}
 	if p, ok := f.pages[s]; ok {
 		return &p, nil
 	}
@@ -117,6 +121,9 @@ func (f *fakeSource) PageBySlug(_ context.Context, s string) (*site.PageRef, err
 }
 
 func (f *fakeSource) PageByHost(_ context.Context, h string) (*site.PageRef, error) {
+	if f.failLookups.Load() {
+		return nil, errors.New("db down")
+	}
 	if p, ok := f.hosts[h]; ok {
 		return &p, nil
 	}
@@ -462,5 +469,47 @@ func TestTLSAskOnlyApprovesVerifiedCustomDomains(t *testing.T) {
 	f.srv.AskHandler().ServeHTTP(w, r)
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST: %d", w.Code)
+	}
+}
+
+// Found by the chaos drill (scripts/chaos-drill.sh): the slug/host lookup used to hit the database on every request,
+// so a database outage returned 503 even though the page itself was cached.
+func TestKnownPagesSurviveADatabaseOutageIncludingTheLookup(t *testing.T) {
+	f := newFixture(t)
+	if w := f.get("status.example.com", "/acme"); w.Code != 200 {
+		t.Fatalf("warm-up: %d", w.Code)
+	}
+	if w := f.get("status.acme.example", "/"); w.Code != 200 {
+		t.Fatalf("warm-up (custom domain): %d", w.Code)
+	}
+	f.src.failLoads.Store(true)
+	f.src.failLookups.Store(true)
+	f.now = f.now.Add(time.Minute) // both the lookup and the view are past their TTL
+	for _, c := range []struct{ host, path string }{{"status.example.com", "/acme"}, {"status.acme.example", "/"}} {
+		w := f.get(c.host, c.path)
+		if w.Code != 200 || !strings.Contains(w.Header().Get("Warning"), "stale") {
+			t.Fatalf("%s%s during an outage: %d, Warning %q", c.host, c.path, w.Code, w.Header().Get("Warning"))
+		}
+	}
+	// An unknown page is still a 503 during the outage (the database cannot say it does not exist), never a leak.
+	if w := f.get("status.example.com", "/unknown-page"); w.Code != 503 {
+		t.Fatalf("unknown page during an outage: %d", w.Code)
+	}
+	// After the stale window the outage is no longer hidden.
+	f.now = f.now.Add(11 * time.Minute)
+	if w := f.get("status.example.com", "/acme"); w.Code != 503 {
+		t.Fatalf("after the stale window: %d", w.Code)
+	}
+	// When the database returns, everything is fresh again.
+	f.src.failLoads.Store(false)
+	f.src.failLookups.Store(false)
+	if w := f.get("status.example.com", "/acme"); w.Code != 200 || w.Header().Get("Warning") != "" {
+		t.Fatalf("after recovery: %d %q", w.Code, w.Header().Get("Warning"))
+	}
+	// A page that stops existing stops resolving as soon as the database can say so.
+	delete(f.src.pages, "acme")
+	f.now = f.now.Add(time.Minute)
+	if w := f.get("status.example.com", "/acme"); w.Code != 404 {
+		t.Fatalf("deleted page: %d", w.Code)
 	}
 }

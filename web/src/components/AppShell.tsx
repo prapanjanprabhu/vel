@@ -27,6 +27,7 @@ import { useRouter } from "next/router";
 import { useEffect, useState, type ReactNode } from "react";
 import { errorMessage, post } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { DeletionBanner } from "./TeamLifecycle";
 import { ThemeToggle } from "./ThemeToggle";
 import { ErrorBox, Loading } from "./ui";
 import { VelMark } from "./VelMark";
@@ -241,6 +242,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
                 <ErrorBox message={switchError} />
               </div>
             )}
+            <DeletionBanner />
             {children}
           </main>
         </div>

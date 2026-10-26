@@ -61,6 +61,7 @@ func (q *Queue) Schedule(ctx context.Context) (int, error) {
 		rows, err := tx.Query(ctx, `SELECT c.id, c.tenant_id, c.regions, c.interval_s FROM synthetic_checks c
 			JOIN watched_domains d ON d.id = c.domain_id AND d.tenant_id = c.tenant_id
 			WHERE NOT c.paused AND c.next_run_at <= $1 AND d.verified_at IS NOT NULL
+			  AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = c.tenant_id AND t.status = 'active')
 			ORDER BY c.next_run_at LIMIT 100 FOR UPDATE OF c SKIP LOCKED`, now)
 		if err != nil {
 			return err
@@ -163,6 +164,7 @@ func (q *Queue) Claim(ctx context.Context, region string, max int) ([]Job, error
 			JOIN synthetic_checks c ON c.id = j.check_id AND c.tenant_id = j.tenant_id
 			JOIN watched_domains d ON d.id = c.domain_id AND d.tenant_id = c.tenant_id
 			WHERE j.region = $1 AND NOT c.paused AND d.verified_at IS NOT NULL
+			  AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = j.tenant_id AND t.status = 'active')
 			  AND ((j.status = 'queued' AND j.run_at <= $2) OR (j.status = 'leased' AND j.lease_until < $2))
 			ORDER BY j.run_at LIMIT $3 FOR UPDATE OF j SKIP LOCKED`, region, now, max)
 		if err != nil {

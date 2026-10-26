@@ -1,8 +1,13 @@
 package auth
 
 import (
+	"context"
+	"net"
+	"syscall"
+
 	"encoding/json"
 	"errors"
+	"github.com/jackc/pgx/v5/pgconn"
 	"io"
 	"log/slog"
 	"net/http"
@@ -97,10 +102,33 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrHasherBusy):
 		w.Header().Set("Retry-After", "2")
 		writeError(w, http.StatusServiceUnavailable, "busy", "The server is busy; try again shortly.")
+	case Unavailable(err):
+		// The database (or another dependency) cannot be reached: tell the client to retry instead of reporting a bug.
+		s.log.Warn("dependency unavailable", "err", err, "path", r.URL.Path)
+		w.Header().Set("Retry-After", "5")
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "The service is temporarily unavailable. Try again shortly.")
 	default:
 		s.log.Error("request failed", "err", err, "path", r.URL.Path)
 		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
 	}
+}
+
+// Unavailable reports whether err means a dependency could not be reached or answered in time (connection refused,
+// reset, timeout, cancelled by the deadline) rather than a bug or bad input.
+func Unavailable(err error) bool {
+	var ce *pgconn.ConnectError
+	var ne net.Error
+	var pe *pgconn.PgError
+	switch {
+	case errors.As(err, &pe):
+		// 57P01 admin shutdown, 57P02 crash shutdown, 57P03 cannot connect now, 08xxx connection exceptions, 53300 too many connections.
+		return strings.HasPrefix(pe.Code, "08") || strings.HasPrefix(pe.Code, "57P") || pe.Code == "53300"
+	case errors.As(err, &ce), errors.Is(err, context.DeadlineExceeded), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.ECONNREFUSED):
+		return true
+	case errors.As(err, &ne):
+		return true
+	}
+	return strings.Contains(err.Error(), "failed to connect") || strings.Contains(err.Error(), "conn closed") || strings.Contains(err.Error(), "closed pool")
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {

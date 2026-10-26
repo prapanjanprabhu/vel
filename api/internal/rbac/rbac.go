@@ -35,6 +35,7 @@ const (
 	AuditRead       Permission = "audit:read"
 	BillingManage   Permission = "billing:manage"
 	TenantDelete    Permission = "tenant:delete"
+	TenantExport    Permission = "tenant:export"
 )
 
 var viewer = []Permission{
@@ -50,7 +51,7 @@ var admin = append(append([]Permission{}, member...),
 )
 
 var owner = append(append([]Permission{}, admin...),
-	BillingManage, TenantDelete,
+	BillingManage, TenantDelete, TenantExport,
 )
 
 var grants = map[Role]map[Permission]struct{}{
@@ -118,6 +119,10 @@ func ScopeAllows(scopes []string, p Permission) bool {
 	}
 	return false
 }
+
+// DeletionScopes are the only permissions an owner keeps while their team is scheduled for deletion: they can look at
+// the schedule, cancel it, and export their data, and nothing else.
+var DeletionScopes = []string{string(TenantDelete), string(TenantExport)}
 
 // Known reports whether p is a defined permission (used to validate API key scopes).
 func Known(p Permission) bool {

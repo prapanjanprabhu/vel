@@ -105,6 +105,7 @@ func (s *Scanner) ensureSchedule(ctx context.Context, now time.Time) error {
 	if _, err := s.pool.Exec(ctx, `INSERT INTO watch_schedule (domain_id, tenant_id, check_name, next_run_at)
 		SELECT d.id, d.tenant_id, c, $1 FROM watched_domains d CROSS JOIN unnest($2::text[]) AS c
 		WHERE d.verified_at IS NOT NULL AND (c <> 'ports' OR d.port_scan_authorized_at IS NOT NULL)
+		  AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = d.tenant_id AND t.status = 'active')
 		ON CONFLICT DO NOTHING`, now, allChecks); err != nil {
 		return err
 	}
@@ -122,6 +123,7 @@ func (s *Scanner) claim(ctx context.Context, now time.Time, batch int) ([]job, e
 		   WHERE w.next_run_at <= $1 AND (w.lease_until IS NULL OR w.lease_until < $1)
 		     AND d.verified_at IS NOT NULL
 		     AND (w.check_name <> 'ports' OR d.port_scan_authorized_at IS NOT NULL)
+		     AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = d.tenant_id AND t.status = 'active')
 		   ORDER BY w.next_run_at LIMIT $2 FOR UPDATE OF w SKIP LOCKED)
 		UPDATE watch_schedule w SET lease_until = $3 FROM picked
 		 WHERE w.domain_id = picked.domain_id AND w.check_name = picked.check_name
