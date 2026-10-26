@@ -15,3 +15,11 @@ RUN npm run build && npm run check:export
 FROM caddy@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f
 COPY --from=web /web/out /srv/web
 COPY deploy/caddy/Caddyfile /etc/caddy/Caddyfile
+
+# Run as an unprivileged user (Trivy DS-0002 and good practice). Binding 80/443 without root needs the container to
+# lower the unprivileged-port floor; deploy/prod/compose.yml sets `sysctls: net.ipv4.ip_unprivileged_port_start=0`.
+# /data (certificates and ACME account keys) and /config must be owned by that user: a named volume copies the
+# ownership of the image directory the first time it is created.
+RUN addgroup -g 65532 -S vel && adduser -S -D -H -u 65532 -G vel vel \
+ && mkdir -p /data /config && chown -R 65532:65532 /data /config
+USER 65532:65532
