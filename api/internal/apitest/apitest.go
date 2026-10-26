@@ -27,6 +27,7 @@ import (
 	"github.com/vel-app/vel/api/internal/envelope"
 	"github.com/vel-app/vel/api/internal/escalation"
 	"github.com/vel-app/vel/api/internal/heartbeat"
+	"github.com/vel-app/vel/api/internal/httpapi"
 	"github.com/vel-app/vel/api/internal/incidents"
 	"github.com/vel-app/vel/api/internal/insights"
 	"github.com/vel-app/vel/api/internal/jobs"
@@ -38,6 +39,7 @@ import (
 	"github.com/vel-app/vel/api/internal/security"
 	"github.com/vel-app/vel/api/internal/statuspages"
 	"github.com/vel-app/vel/api/internal/synthetic"
+	"github.com/vel-app/vel/api/internal/tenantlife"
 	"github.com/vel-app/vel/migrations/dbtest"
 )
 
@@ -76,6 +78,7 @@ type Harness struct {
 	Engine    *escalation.Engine
 	Links     *links.Service
 	Ring      *envelope.Keyring
+	Keys      map[string][]byte // the raw key material behind Ring (tests of key rotation only)
 	DNS       *FakeResolver
 	Batcher   *audit.Batcher // hourly audit batches (system role), no calendar by default
 	Security  *security.Service
@@ -84,6 +87,7 @@ type Harness struct {
 	Prober    *FakeProber
 	Browser   *synthetic.Queue
 	Billing   *billing.Processor
+	Purger    *tenantlife.Purger
 	Sessions  *FakeSessions
 	n         atomic.Int32
 }
@@ -249,6 +253,11 @@ func New(t *testing.T) *Harness {
 	insSvc := insights.NewService(env.API)
 	insSvc.SetClock(clock.Now)
 	insights.NewHandler(insSvc, srv).Routes(mux)
+	lifeSvc := tenantlife.NewService(env.API, svc.Fresh)
+	lifeSvc.SetClock(clock.Now)
+	tenantlife.NewHandler(lifeSvc, srv).Routes(mux)
+	purger := tenantlife.NewPurger(env.System, log)
+	purger.SetClock(clock.Now)
 	sessions := &FakeSessions{}
 	billSvc := billing.NewService(env.API, sessions, Prices, Origin)
 	billSvc.SetClock(clock.Now)
@@ -264,7 +273,7 @@ func New(t *testing.T) *Harness {
 	batcher.SetClock(clock.Now)
 	audit.NewHandler(audit.NewService(env.API), srv, env.API, nil).Routes(mux)
 
-	return &Harness{T: t, Env: env, Handler: mux, Clock: clock, Heartbeat: hb, Processor: proc, Incidents: incSvc, Jobs: js, Maint: maint, Alerting: alertSvc, Dispatch: disp, Sender: fake, Engine: engine, Links: linkSvc, Ring: ring, DNS: dns, Batcher: batcher, Security: secSvc, Scanner: scanner, Digester: digester, Prober: prober, Browser: browser, Billing: billProc, Sessions: sessions}
+	return &Harness{T: t, Env: env, Handler: httpapi.Wrap(mux), Clock: clock, Heartbeat: hb, Processor: proc, Incidents: incSvc, Jobs: js, Maint: maint, Alerting: alertSvc, Dispatch: disp, Sender: fake, Engine: engine, Links: linkSvc, Ring: ring, Keys: map[string][]byte{"k1": k}, DNS: dns, Batcher: batcher, Security: secSvc, Scanner: scanner, Digester: digester, Prober: prober, Browser: browser, Billing: billProc, Purger: purger, Sessions: sessions}
 }
 
 // Client is an HTTP client bound to one identity.
@@ -412,5 +421,30 @@ func (h *Harness) Member(owner *Client, email, role string) *Client {
 		}
 	}
 	c.CSRF = r.Str("csrf_token")
+	return c
+}
+
+// Login signs an existing user in again (password login) and returns a client with a brand-new, fresh session.
+func (h *Harness) Login(email string) *Client {
+	h.T.Helper()
+	c := h.NewClient()
+	raw, _ := json.Marshal(map[string]string{"email": email, "password": Password})
+	req := httptest.NewRequest("POST", "/v1/auth/login", bytes.NewReader(raw))
+	req.RemoteAddr = c.IP
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", Origin)
+	rec := httptest.NewRecorder()
+	h.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		h.T.Fatalf("login %s: %d %s", email, rec.Code, rec.Body)
+	}
+	for _, ck := range rec.Result().Cookies() {
+		if ck.Name == "__Host-vel_sid" {
+			c.Cookie = ck.Value
+		}
+	}
+	var body map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	c.CSRF, _ = body["csrf_token"].(string)
 	return c
 }

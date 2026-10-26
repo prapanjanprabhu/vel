@@ -520,7 +520,10 @@ func (s *Service) checkSecondFactor(ctx context.Context, userID uuid.UUID, code 
 	return s.useRecoveryCode(ctx, userID, code)
 }
 
-func totpAAD(userID uuid.UUID) []byte { return []byte("totp|" + userID.String()) }
+func totpAAD(userID uuid.UUID) []byte { return TOTPAAD(userID) }
+
+// TOTPAAD is the associated data that binds a TOTP secret to its user (also used by `velkeys rewrap`).
+func TOTPAAD(userID uuid.UUID) []byte { return []byte("totp|" + userID.String()) }
 
 // checkTOTP verifies code. confirmedOnly=false lets enrollment confirmation test an unconfirmed secret.
 func (s *Service) checkTOTP(ctx context.Context, userID uuid.UUID, code string, confirmedOnly bool) (bool, error) {
@@ -614,10 +617,10 @@ func (s *Service) Authenticate(ctx context.Context, sessionID string) (*Principa
 		activeTenant               *uuid.UUID
 		created, lastSeen, expires time.Time
 		disabled, tenantActive     bool
-		role                       *string
+		role, tenantStatus         *string
 	)
-	err := s.pool.QueryRow(ctx, `SELECT user_id, active_tenant_id, created_at, last_seen_at, expires_at, user_disabled, role, tenant_active FROM auth_session_by_hash($1)`, hash).
-		Scan(&userID, &activeTenant, &created, &lastSeen, &expires, &disabled, &role, &tenantActive)
+	err := s.pool.QueryRow(ctx, `SELECT user_id, active_tenant_id, created_at, last_seen_at, expires_at, user_disabled, role, tenant_active, tenant_status FROM auth_session_by_hash($1)`, hash).
+		Scan(&userID, &activeTenant, &created, &lastSeen, &expires, &disabled, &role, &tenantActive, &tenantStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrUnauthenticated
 	}
@@ -634,6 +637,11 @@ func (s *Service) Authenticate(ctx context.Context, sessionID string) (*Principa
 		tenantID = *activeTenant
 		p.TenantID = tenantID
 		p.Role = rbac.Role(*role)
+	} else if activeTenant != nil && role != nil && tenantStatus != nil && *tenantStatus == "deleting" && rbac.Role(*role) == rbac.Owner {
+		// A team scheduled for deletion stays reachable for its owner only, and only to cancel or export.
+		p.TenantID = *activeTenant
+		p.Role = rbac.Owner
+		p.Scopes = rbac.DeletionScopes
 	}
 	if now.Sub(lastSeen) > time.Minute {
 		_, _ = tenantExec(ctx, s.pool, userID, `UPDATE sessions SET last_seen_at = $2 WHERE id_hash = $1`, hash, now)

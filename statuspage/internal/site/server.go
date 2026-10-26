@@ -51,6 +51,13 @@ var (
 
 const maxCacheEntries = 2000
 
+// refEntry remembers which page a slug or hostname belongs to, so a database outage does not take the lookup down
+// together with the (still cached) page.
+type refEntry struct {
+	ref PageRef
+	at  time.Time
+}
+
 type cacheEntry struct {
 	view *View
 	at   time.Time
@@ -65,6 +72,7 @@ type Server struct {
 
 	mu    sync.Mutex
 	cache map[uuid.UUID]*cacheEntry
+	refs  map[string]*refEntry
 }
 
 // NewServer applies defaults and returns the server.
@@ -88,7 +96,7 @@ func NewServer(src PageSource, cfg Config) *Server {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
 	cfg.SharedHost = strings.ToLower(cfg.SharedHost)
-	return &Server{src: src, cfg: cfg, limiter: ratelimit.New(cfg.PerIPRate, cfg.PerIPBurst, 50000), cache: map[uuid.UUID]*cacheEntry{}}
+	return &Server{src: src, cfg: cfg, limiter: ratelimit.New(cfg.PerIPRate, cfg.PerIPBurst, 50000), cache: map[uuid.UUID]*cacheEntry{}, refs: map[string]*refEntry{}}
 }
 
 // Handler returns the server wrapped in the shared hardening middleware. It reads no request bodies and sets no
@@ -173,11 +181,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			s.notFound(w)
 			return
 		}
-		if ref, err = s.src.PageBySlug(r.Context(), slug); err == nil {
+		if ref, err = s.lookup(r.Context(), "slug:"+slug, func() (*PageRef, error) { return s.src.PageBySlug(r.Context(), slug) }); err == nil {
 			link = Link{Base: "/" + slug, Origin: "https://" + s.cfg.SharedHost}
 			path = rest
 		}
-	} else if ref, err = s.src.PageByHost(r.Context(), host); err == nil {
+	} else if ref, err = s.lookup(r.Context(), "host:"+host, func() (*PageRef, error) { return s.src.PageByHost(r.Context(), host) }); err == nil {
 		link = Link{Origin: "https://" + host}
 	}
 	switch {
@@ -269,6 +277,45 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, v *View, l Link
 	}
 	// Bodies come from html/template (contextually escaped), json.Marshal or xml.Marshal, never from raw input.
 	_, _ = w.Write(body) // #nosec G705 -- escaped by html/template / encoding packages
+}
+
+// lookup resolves a slug or hostname to its page. Found pages are remembered for CacheTTL; when the database fails a
+// remembered answer no older than StaleFor is used, exactly as for the page content, so a database outage leaves
+// already-known pages up. "Not found" is never cached (a page that is created, or a domain that is verified, appears
+// at once) and a revoked page or domain keeps resolving only while the database is unreachable.
+func (s *Server) lookup(_ context.Context, key string, fetch func() (*PageRef, error)) (*PageRef, error) {
+	now := s.cfg.Now()
+	s.mu.Lock()
+	e := s.refs[key]
+	s.mu.Unlock()
+	if e != nil && now.Sub(e.at) < s.cfg.CacheTTL {
+		r := e.ref
+		return &r, nil
+	}
+	ref, err := fetch()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case err == nil:
+		if len(s.refs) >= maxCacheEntries {
+			for k := range s.refs { // full: drop arbitrary entries rather than refuse to serve
+				delete(s.refs, k)
+				if len(s.refs) < maxCacheEntries*9/10 {
+					break
+				}
+			}
+		}
+		s.refs[key] = &refEntry{ref: *ref, at: now}
+		return ref, nil
+	case errors.Is(err, ErrNotFound):
+		delete(s.refs, key)
+		return nil, err
+	}
+	if e != nil && now.Sub(e.at) < s.cfg.StaleFor {
+		r := e.ref
+		return &r, nil
+	}
+	return nil, err
 }
 
 // view returns the cached view for a page, reloading when it is older than CacheTTL. If the reload fails and a

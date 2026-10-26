@@ -1,0 +1,6 @@
+# Security contact for Vel (RFC 9116). Replace the contact and keep Expires in the future before launch.
+Contact: mailto:security@vel.example
+Expires: 2027-10-26T00:00:00.000Z
+Preferred-Languages: en
+Policy: https://vel.example/SECURITY
+Canonical: https://vel.example/.well-known/security.txt

@@ -26,6 +26,8 @@ func TestMatrix(t *testing.T) {
 		{rbac.Admin, rbac.AuditRead, true},
 		{rbac.Admin, rbac.BillingManage, false},
 		{rbac.Admin, rbac.TenantDelete, false},
+		{rbac.Admin, rbac.TenantExport, false},
+		{rbac.Owner, rbac.TenantExport, true},
 		{rbac.Owner, rbac.BillingManage, true},
 		{rbac.Owner, rbac.TenantDelete, true},
 	}

@@ -554,9 +554,11 @@ func TestTenantsTable(t *testing.T) {
 	if n := count(t, w.env.API, asTenant(w.a.tenant), `SELECT count(*) FROM tenants`); n != 1 {
 		t.Fatalf("tenant A sees %d tenants", n)
 	}
-	if n, err := exec(w.env.API, asTenant(w.a.tenant), `UPDATE tenants SET name = 'pwned' WHERE id = $1`, w.b.tenant); err != nil || n != 0 {
-		t.Fatalf("updated another tenant: n=%d err=%v", n, err)
-	}
+	// Even for its own tenant the API role may not change the name or plan (column grants); another tenant's row is invisible.
+	_, err0 := exec(w.env.API, asTenant(w.a.tenant), `UPDATE tenants SET name = 'pwned' WHERE id = $1`, w.b.tenant)
+	expectCode(t, err0, sqlstateInsufficientPrivilege, "renaming a tenant through the API role")
+	_, err0 = exec(w.env.API, asTenant(w.a.tenant), `UPDATE tenants SET plan_id = 'scale' WHERE id = $1`, w.a.tenant)
+	expectCode(t, err0, sqlstateInsufficientPrivilege, "changing the plan through the API role")
 	_, err := exec(w.env.API, asTenant(w.a.tenant), `INSERT INTO tenants (id, name, slug) VALUES ($1, 'x', 'forged-tenant')`, newID())
 	expectCode(t, err, sqlstateInsufficientPrivilege, "creating a tenant outside own context")
 

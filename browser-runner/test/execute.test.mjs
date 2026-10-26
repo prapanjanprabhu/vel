@@ -10,7 +10,8 @@ import { makePolicy, pinnedHostRules } from "../src/policy.mjs";
 let site, other, siteOrigin, otherHits = 0, available = true;
 
 async function launch() {
-  const opts = { headless: true, args: ["--no-first-run"] };
+  // GitHub-hosted Ubuntu runners restrict unprivileged user namespaces (AppArmor), which Chromium's sandbox needs.
+  const opts = { headless: true, args: ["--no-first-run", ...(process.env.CI ? ["--no-sandbox"] : [])] };
   if (process.env.VEL_CHROME_PATH) return chromium.launch({ ...opts, executablePath: process.env.VEL_CHROME_PATH });
   try {
     return await chromium.launch({ ...opts, channel: "chrome" });
@@ -175,7 +176,7 @@ test("a browser that cannot start is reported, not thrown", async () => {
 });
 
 real("the resolver pin lets the browser resolve the verified host and nothing else", async () => {
-  const b = await chromium.launch({ headless: true, channel: process.env.VEL_CHROME_PATH ? undefined : "chrome", executablePath: process.env.VEL_CHROME_PATH || undefined, args: [pinnedHostRules("shop.test", "127.0.0.1")] });
+  const b = await chromium.launch({ headless: true, channel: process.env.VEL_CHROME_PATH ? undefined : "chrome", executablePath: process.env.VEL_CHROME_PATH || undefined, args: [pinnedHostRules("shop.test", "127.0.0.1"), ...(process.env.CI ? ["--no-sandbox"] : [])] });
   try {
     const p = await b.newPage();
     const port = new URL(siteOrigin).port;

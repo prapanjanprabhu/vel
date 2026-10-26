@@ -26,6 +26,7 @@ func TestSecureHeadersPresent(t *testing.T) {
 		"X-Frame-Options":              "DENY",
 		"Cache-Control":                "no-store",
 		"Cross-Origin-Resource-Policy": "same-origin",
+		"Cross-Origin-Embedder-Policy": "require-corp",
 	}
 	for k, v := range want {
 		if got := rec.Header().Get(k); got != v {

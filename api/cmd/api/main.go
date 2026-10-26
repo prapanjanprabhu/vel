@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -26,6 +25,7 @@ import (
 	"github.com/vel-app/vel/api/internal/escalation"
 	"github.com/vel-app/vel/api/internal/gateway"
 	"github.com/vel-app/vel/api/internal/heartbeat"
+	"github.com/vel-app/vel/api/internal/httpapi"
 	"github.com/vel-app/vel/api/internal/incidents"
 	"github.com/vel-app/vel/api/internal/insights"
 	"github.com/vel-app/vel/api/internal/jobs"
@@ -39,34 +39,13 @@ import (
 	"github.com/vel-app/vel/api/internal/security"
 	"github.com/vel-app/vel/api/internal/statuspages"
 	"github.com/vel-app/vel/api/internal/synthetic"
+	"github.com/vel-app/vel/api/internal/tenantlife"
 	"github.com/vel-app/vel/pkg/auditlog"
 	"github.com/vel-app/vel/pkg/buildinfo"
 	"github.com/vel-app/vel/pkg/httpsec"
 	"github.com/vel-app/vel/pkg/safenet"
 	"github.com/vel-app/vel/pkg/watch"
 )
-
-const maxRequestBody = 1 << 20 // 1 MiB default; specific routes may lower it.
-
-// newHandler assembles the HTTP surface; each register func mounts one module's routes (none in health-only tests).
-func newHandler(register ...func(*http.ServeMux)) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": buildinfo.Version})
-	})
-	// /readyz gains a database ping when the pool is wired in main.
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
-	})
-	for _, r := range register {
-		r(mux)
-	}
-	return httpsec.Chain(mux,
-		httpsec.SecureHeaders(httpsec.APIContentSecurityPolicy),
-		httpsec.NoStore(),
-		httpsec.MaxBody(maxRequestBody),
-	)
-}
 
 // reservedHosts lists hostnames customers may not claim as custom domains: the app itself and the shared status host.
 func reservedHosts(baseOrigin, statusHost string) []string {
@@ -78,12 +57,6 @@ func reservedHosts(baseOrigin, statusHost string) []string {
 		out = append(out, statusHost)
 	}
 	return out
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }
 
 func main() {
@@ -143,10 +116,11 @@ func main() {
 	if cfg.BillingSecretKey != "" && len(cfg.BillingPrices) > 0 {
 		billingSessions = billing.NewStripeClient(cfg.BillingAPI, cfg.BillingSecretKey)
 	}
+	tenantHandler := tenantlife.NewHandler(tenantlife.NewService(pool, svc.Fresh), authServer)
 	insightsHandler := insights.NewHandler(insights.NewService(pool), authServer)
 	billingHandler := billing.NewHandler(billing.NewService(pool, billingSessions, cfg.BillingPrices, cfg.Auth.BaseOrigin), authServer)
 	routes := []func(*http.ServeMux){authServer.Routes, monitorHandler.Routes, incidentHandler.Routes, maintenanceHandler.Routes, alertHandler.Routes,
-		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes, statusPageHandler.Routes, securityHandler.Routes, syntheticHandler.Routes, billingHandler.Routes, insightsHandler.Routes,
+		oncallHandler.Routes, escalationHandler.Routes, postmortemHandler.Routes, statusPageHandler.Routes, securityHandler.Routes, syntheticHandler.Routes, billingHandler.Routes, insightsHandler.Routes, tenantHandler.Routes,
 		audit.NewHandler(audit.NewService(pool), authServer, pool, cfg.Auth.TrustedProxies).Routes}
 
 	errs := make(chan error, 2)
@@ -188,6 +162,7 @@ func main() {
 		domainCheck := statuspages.NewRechecker(sysPool, nil, log)
 		scanner := security.NewScanner(sysPool, watchClient, log)
 		browserQueue := synthetic.NewQueue(sysPool, cfg.Keyring)
+		purger := tenantlife.NewPurger(sysPool, log)
 		billingProc := billing.NewProcessor(sysPool, cfg.BillingWebhookSecrets, cfg.BillingPrices, log)
 		if len(cfg.BillingWebhookSecrets) > 0 {
 			routes = append(routes, billing.NewWebhookHandler(billingProc, cfg.Auth.TrustedProxies, log).Routes)
@@ -214,6 +189,7 @@ func main() {
 				}
 				return err
 			}},
+			scheduler.Task{Name: "tenant-purge", Every: 10 * time.Minute, Run: func(ctx context.Context) error { _, err := purger.Run(ctx); return err }},
 			scheduler.Task{Name: "billing-reconcile", Every: 10 * time.Minute, Run: func(ctx context.Context) error {
 				if _, err := billingProc.Reconcile(ctx); err != nil {
 					return err
@@ -269,7 +245,7 @@ func main() {
 		log.Warn("VEL_SYSTEM_DSN not set: scheduler and worker gateway are disabled")
 	}
 
-	handler := newHandler(routes...) // after the scheduler block, which may add the public heartbeat routes
+	handler := httpapi.New(func(ctx context.Context) error { return pool.Ping(ctx) }, routes...) // after the scheduler block, which may add the public heartbeat routes
 	serve("api", func() error { return httpsec.Serve(ctx, httpsec.NewServer(cfg.Addr, handler), log) })
 	wg.Wait()
 	close(errs)
