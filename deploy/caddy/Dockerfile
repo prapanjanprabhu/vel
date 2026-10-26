@@ -20,6 +20,10 @@ COPY deploy/caddy/Caddyfile /etc/caddy/Caddyfile
 # lower the unprivileged-port floor; deploy/prod/compose.yml sets `sysctls: net.ipv4.ip_unprivileged_port_start=0`.
 # /data (certificates and ACME account keys) and /config must be owned by that user: a named volume copies the
 # ownership of the image directory the first time it is created.
+# The official image gives the caddy binary the file capability cap_net_bind_service. With every capability dropped
+# (cap_drop: ALL) the kernel then refuses to start it ("exec caddy failed: Operation not permitted"), and the
+# sysctl below makes the capability unnecessary. Rewriting the file through cat drops the capability attribute.
+RUN cat /usr/bin/caddy > /usr/bin/caddy.nocap && chmod 0755 /usr/bin/caddy.nocap && mv /usr/bin/caddy.nocap /usr/bin/caddy
 RUN addgroup -g 65532 -S vel && adduser -S -D -H -u 65532 -G vel vel \
  && mkdir -p /data /config && chown -R 65532:65532 /data /config
 USER 65532:65532

@@ -252,8 +252,9 @@ func TestPasswordResetClearsLockoutAndIsLimitedPerAccount(t *testing.T) {
 	h := newHarness(t)
 	mb := h.withMailbox()
 	h.mustRegister("locked@example.test", "Locked")
-	for i := 0; i < 6; i++ { // lock the account
-		h.newClient().do("POST", "/v1/auth/login", map[string]string{"email": "locked@example.test", "password": "wrong password " + strings.Repeat("x", i)})
+	// Lock the account directly (six real failed logins would also exhaust the separate per-account login limiter).
+	if _, err := h.env.Admin.Exec(context.Background(), `UPDATE users SET failed_attempts = 6, locked_until = now() + interval '1 hour' WHERE email = 'locked@example.test'`); err != nil {
+		t.Fatal(err)
 	}
 	c := h.newClient()
 	for i := 0; i < 6; i++ {
