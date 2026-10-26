@@ -40,6 +40,7 @@ type Server struct {
 	authIP     *ratelimit.Limiter // all unauthenticated auth endpoints, per client IP
 	loginEmail *ratelimit.Limiter // password attempts per account (hashed e-mail)
 	mfaIP      *ratelimit.Limiter // second-factor attempts per IP
+	resetEmail *ratelimit.Limiter // reset e-mails per account (hashed address): no mail-bombing
 	perUser    *ratelimit.Limiter // authenticated traffic per user / API key
 	perTenant  *ratelimit.Limiter // authenticated traffic per tenant
 }
@@ -51,7 +52,8 @@ func NewServer(svc *Service, log *slog.Logger) *Server {
 		authIP:     ratelimit.New(0.5, 20, 100_000),    // 20 burst, then 1 request / 2 s
 		loginEmail: ratelimit.New(1.0/180, 5, 100_000), // 5 burst, then 1 attempt / 3 min per account
 		mfaIP:      ratelimit.New(0.2, 10, 100_000),
-		perUser:    ratelimit.New(10, 120, 100_000), // 600/min sustained
+		resetEmail: ratelimit.New(1.0/600, 3, 100_000), // 3 burst, then 1 per 10 minutes per account
+		perUser:    ratelimit.New(10, 120, 100_000),    // 600/min sustained
 		perTenant:  ratelimit.New(30, 600, 100_000),
 	}
 }
@@ -304,6 +306,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/auth/register", s.public(s.handleRegister))
 	mux.HandleFunc("POST /v1/auth/login", s.public(s.handleLogin))
 	mux.HandleFunc("POST /v1/auth/login/mfa", s.public(s.handleLoginMFA))
+	mux.HandleFunc("POST /v1/auth/password-reset/start", s.public(s.handlePasswordResetStart))
+	mux.HandleFunc("POST /v1/auth/password-reset/finish", s.public(s.handlePasswordResetFinish))
 	mux.HandleFunc("POST /v1/auth/passkey/login/begin", s.public(s.handlePasskeyLoginBegin))
 	mux.HandleFunc("POST /v1/auth/passkey/login/finish", s.public(s.handlePasskeyLoginFinish))
 
@@ -355,6 +359,56 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.respondSession(w, http.StatusCreated, sess, nil)
+}
+
+// resetMinDuration is the least time a reset request takes, so response time does not reveal whether an account exists.
+const resetMinDuration = 250 * time.Millisecond
+
+// handlePasswordResetStart always answers 202, whether or not the address has an account.
+func (s *Server) handlePasswordResetStart(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Email string `json:"email"`
+	}
+	if decodeJSON(w, r, &in) != nil {
+		return
+	}
+	// Known and unknown addresses must take the same time: pad every answer to a fixed minimum.
+	start := time.Now()
+	defer func() {
+		if d := resetMinDuration - time.Since(start); d > 0 {
+			select {
+			case <-time.After(d):
+			case <-r.Context().Done():
+			}
+		}
+	}()
+	// Over the per-account limit the answer is still 202: a different answer would reveal the account.
+	if ok, _ := s.resetEmail.Allow(string(s.svc.pepper("reset", strings.ToLower(strings.TrimSpace(in.Email))))); ok {
+		if err := s.svc.StartPasswordReset(r.Context(), in.Email); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+}
+
+func (s *Server) handlePasswordResetFinish(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token    string `json:"token"`
+		Password string `json:"password"`
+	}
+	if decodeJSON(w, r, &in) != nil {
+		return
+	}
+	if ok, wait := s.mfaIP.Allow(ClientIP(r, s.cfg.TrustedProxies)); !ok { // token guessing is throttled like second-factor guessing
+		s.tooMany(w, wait)
+		return
+	}
+	if err := s.svc.FinishPasswordReset(r.Context(), in.Token, in.Password); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {

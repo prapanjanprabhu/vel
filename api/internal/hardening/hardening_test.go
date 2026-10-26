@@ -75,6 +75,8 @@ var public = map[string]string{
 	"POST /v1/auth/register":                  "sign-up",
 	"POST /v1/auth/login":                     "sign-in",
 	"POST /v1/auth/login/mfa":                 "second step of sign-in (needs the short-lived MFA token)",
+	"POST /v1/auth/password-reset/start":      "request a reset link (always answers 202; limited per address and per client)",
+	"POST /v1/auth/password-reset/finish":     "set a new password with the one-time link token",
 	"POST /v1/auth/passkey/login/begin":       "passkey sign-in",
 	"POST /v1/auth/passkey/login/finish":      "passkey sign-in",
 	"GET /v1/public/audit/batches":            "published batch roots for independent verification",

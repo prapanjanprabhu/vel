@@ -123,6 +123,9 @@ type Service struct {
 	keys     *envelope.Keyring
 	wa       *webauthn.WebAuthn
 	log      *slog.Logger
+
+	mailer    Mailer        // optional (SetMailer)
+	mailSlots chan struct{} // bounds background mail sends
 }
 
 // NewService wires the dependencies. pool must connect as vel_api.
@@ -145,7 +148,7 @@ func NewService(cfg Config, pool *pgxpool.Pool, keys *envelope.Keyring, log *slo
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg, pool: pool, hasher: hasher, recovery: recovery, keys: keys, wa: wa, log: log}, nil
+	return &Service{cfg: cfg, pool: pool, hasher: hasher, recovery: recovery, keys: keys, wa: wa, log: log, mailSlots: make(chan struct{}, 8)}, nil
 }
 
 func (s *Service) now() time.Time { return s.cfg.Now() }

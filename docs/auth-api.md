@@ -34,3 +34,12 @@ bash scripts/run-api-dev.sh     # http://127.0.0.1:8080  (origin http://localhos
 
 ## Configuration (environment; each also accepts `<NAME>_FILE`)
 `VEL_API_DSN` (role `vel_api`), `VEL_BASE_ORIGIN`, `VEL_RP_ID` (default: origin host), `VEL_KEYRING` (`id:hex[,id:hex]`, 32-byte keys), `VEL_KEYRING_ACTIVE`, `VEL_CSRF_KEY` (hex, >= 32 bytes; also peppers IP/UA hashes), `VEL_TRUSTED_PROXIES` (CIDRs), `VEL_INSECURE_COOKIES=1` (localhost only), `VEL_API_ADDR`.
+
+## Password reset
+
+| Route | Purpose |
+|---|---|
+| `POST /v1/auth/password-reset/start` `{email}` | Sends a reset link if the address has an active account. **Always answers 202** with the same body, takes at least 250 ms, and is limited per address (3, then 1 per 10 minutes) and per client IP. |
+| `POST /v1/auth/password-reset/finish` `{token, password}` | Sets the new password: 204 on success, 401 `invalid_code` for any unknown, used, expired or superseded token, 422 `weak_password` (the link stays valid). Token guesses are limited like second-factor guesses. |
+
+The link is `<origin>/reset-password#token=...`: the token is in the URL fragment, so it never reaches server logs or Referer headers, and the page removes it from the address bar. The token is 256 random bits, stored only as a hash, valid 30 minutes, single use, and bound to the password it was issued for (any password change kills older links; finishing one reset kills all others). A reset signs the account out everywhere, clears lockouts, marks the address verified, writes an `auth.password_reset` audit entry and e-mails a notice. **It does not bypass two-factor authentication.** E-mail needs SMTP (`VEL_SMTP_*`); without it requests are accepted and nothing is sent.

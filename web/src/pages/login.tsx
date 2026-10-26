@@ -99,6 +99,9 @@ export default function Login() {
           <>
             <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username webauthn" required autoFocus />
             <Field label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+            <p className="-mt-2 text-right text-sm">
+              <Link href="/forgot-password">Forgot your password?</Link>
+            </p>
             <Button type="submit" disabled={busy} className="w-full">
               Sign in
             </Button>

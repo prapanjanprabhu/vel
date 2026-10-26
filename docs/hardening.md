@@ -21,7 +21,7 @@ All results below were produced on the development stack on 2026-10-26. Anything
 - **Revoked custom status-page domains keep being served** from cache only while the database is unreachable (up to 10 minutes).
 
 ## Known gaps (do not claim otherwise)
-- **No account/password recovery flow exists.** A user who loses the password and TOTP device needs an operator. Design before launch.
+- Account recovery: self-service password reset exists (docs/auth-api.md); losing the password, authenticator **and** recovery codes still needs an operator (docs/runbooks/account-recovery.md), deliberately.
 - ZAP **active** scan was not run; only passive baseline.
 - `egress.sh` (needs root) and `release.yml` (needs a real GitHub release run) were not executed; the Trivy and cosign steps are unverified until the first tag.
 - Stripe was never exercised against a live account; only signed simulated webhooks.

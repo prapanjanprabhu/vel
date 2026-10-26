@@ -14,6 +14,8 @@ import (
 	"net/smtp"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // SMTPConfig is the operator's mail server configuration (never tenant-controlled).
@@ -118,6 +120,43 @@ func (e *EmailSender) SendEmail(ctx context.Context, raw json.RawMessage, m Mess
 	if err != nil || addr.Name != "" || strings.ContainsAny(addr.Address, "\r\n") {
 		return fail("bad_config", false)
 	}
+	return e.deliver(ctx, addr.Address, e.Build(addr.Address, m))
+}
+
+// SendText sends a plain transactional message (for example a password-reset link) to one validated address.
+// The subject and body are used as given, so callers must never put secrets in the subject.
+func (e *EmailSender) SendText(ctx context.Context, to, subject, body string) error {
+	addr, err := mail.ParseAddress(to)
+	if err != nil || addr.Name != "" || strings.ContainsAny(addr.Address, "\r\n") || strings.ContainsAny(subject, "\r\n") {
+		return fail("bad_config", false)
+	}
+	return e.deliver(ctx, addr.Address, e.buildText(addr.Address, subject, body))
+}
+
+// buildText renders a plain text message with a random Message-ID.
+func (e *EmailSender) buildText(to, subject, body string) []byte {
+	from, _ := mail.ParseAddress(e.Config.From)
+	var b bytes.Buffer
+	h := func(k, v string) { b.WriteString(k + ": " + v + "\r\n") }
+	h("From", from.String())
+	h("To", to)
+	h("Subject", mime.QEncoding.Encode("utf-8", subject))
+	h("Date", e.Now().UTC().Format(time.RFC1123Z))
+	h("Message-ID", "<"+uuid.NewString()+"@"+e.Config.Domain+">")
+	h("MIME-Version", "1.0")
+	h("Content-Type", `text/plain; charset="utf-8"`)
+	h("Content-Transfer-Encoding", "quoted-printable")
+	h("Auto-Submitted", "auto-generated")
+	h("X-Auto-Response-Suppress", "All")
+	b.WriteString("\r\n")
+	w := quotedprintable.NewWriter(&b)
+	_, _ = w.Write([]byte(body))
+	_ = w.Close()
+	return b.Bytes()
+}
+
+// deliver sends one prepared message over SMTP (TLS rules as configured; never falls back to plaintext).
+func (e *EmailSender) deliver(ctx context.Context, rcpt string, msg []byte) error {
 	host, _, _ := net.SplitHostPort(e.Config.Addr)
 	ctx, cancel := context.WithTimeout(ctx, e.Timeout)
 	defer cancel()
@@ -157,14 +196,14 @@ func (e *EmailSender) SendEmail(ctx context.Context, raw json.RawMessage, m Mess
 	if err := cl.Mail(from.Address); err != nil {
 		return fail("smtp_sender_rejected", false)
 	}
-	if err := cl.Rcpt(addr.Address); err != nil {
+	if err := cl.Rcpt(rcpt); err != nil {
 		return fail("smtp_recipient_rejected", false)
 	}
 	w, err := cl.Data()
 	if err != nil {
 		return fail("smtp_data", true)
 	}
-	if _, err := w.Write(e.Build(addr.Address, m)); err != nil {
+	if _, err := w.Write(msg); err != nil {
 		return fail("smtp_data", true)
 	}
 	if err := w.Close(); err != nil {
