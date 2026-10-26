@@ -1,0 +1,273 @@
+# Vel production stack for ONE core host (reverse proxy, API, status pages, database, monitoring).
+# Regional workers and browser runners run on their own hosts (deploy/prod/worker.yml, deploy/compose/browser-runner.yml).
+#
+#   cp deploy/prod/env.example /etc/vel/stack.env   # then edit; contains NO secrets, only names and addresses
+#   bash scripts/secrets-materialize.sh              # decrypts the sops file into tmpfs (see docs/deployment.md)
+#   docker compose --env-file /etc/vel/stack.env -f deploy/prod/compose.yml up -d
+#
+# Networks
+#   edge     caddy <-> internet (only caddy publishes ports)
+#   core     internal: caddy, api, statuspage, postgres, metrics. No route to the internet except where noted.
+#   egress   api only (SMTP, webhooks, Stripe, SSL checks need outbound access); the status-page service has none.
+#   mgmt     grafana only (a published port needs a non-internal network); bound to the WireGuard address.
+# Everything runs read-only, without capabilities, as a non-root user (except caddy, see below).
+name: vel
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  init: true
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5", tag: "{{.Name}}" }
+
+services:
+  caddy:
+    <<: *hardening
+    image: ${VEL_EDGE_IMAGE:?set VEL_EDGE_IMAGE to the signed vel-edge image digest}
+    # Caddy needs to bind 80/443; it keeps only that capability and writes only to its two volumes.
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      VEL_APP_HOST: ${VEL_APP_HOST:?}
+      VEL_STATUS_HOST: ${VEL_STATUS_HOST:?}
+      VEL_ACME_EMAIL: ${VEL_ACME_EMAIL:?}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    tmpfs: ["/tmp"]
+    networks: [edge, core]
+    depends_on:
+      api: { condition: service_healthy }
+      statuspage: { condition: service_healthy }
+    mem_limit: 512m
+    pids_limit: 256
+
+  api:
+    <<: *hardening
+    image: ${VEL_API_IMAGE:?set VEL_API_IMAGE to the signed vel-api image digest}
+    user: "65532:65532"
+    environment:
+      VEL_API_ADDR: 0.0.0.0:8080
+      VEL_METRICS_ADDR: 0.0.0.0:9100
+      VEL_BASE_ORIGIN: https://${VEL_APP_HOST}
+      VEL_STATUSPAGE_HOST: ${VEL_STATUS_HOST}
+      VEL_TRUSTED_PROXIES: ${VEL_CORE_SUBNET:-172.28.0.0/24}
+      VEL_GATEWAY_ADDR: 0.0.0.0:8443
+      VEL_API_DSN_FILE: /run/secrets/api_dsn
+      VEL_SYSTEM_DSN_FILE: /run/secrets/system_dsn
+      VEL_KEYRING_FILE: /run/secrets/keyring
+      VEL_KEYRING_ACTIVE: ${VEL_KEYRING_ACTIVE:?name of the active key, for example k1}
+      VEL_CSRF_KEY_FILE: /run/secrets/csrf_key
+      VEL_LINK_KEY_FILE: /run/secrets/link_key
+      VEL_GATEWAY_CERT: /run/secrets/gateway_cert
+      VEL_GATEWAY_KEY: /run/secrets/gateway_key
+      VEL_GATEWAY_CLIENT_CA: /run/secrets/gateway_client_ca
+      VEL_SMTP_ADDR: ${VEL_SMTP_ADDR:?}
+      VEL_SMTP_FROM: ${VEL_SMTP_FROM:?}
+      VEL_SMTP_USERNAME: ${VEL_SMTP_USERNAME:-}
+      VEL_SMTP_TLS: ${VEL_SMTP_TLS:-starttls}
+      VEL_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      VEL_STRIPE_WEBHOOK_SECRETS_FILE: /run/secrets/stripe_webhook_secrets
+      VEL_STRIPE_SECRET_KEY_FILE: /run/secrets/stripe_secret_key
+      VEL_AUDIT_CALENDARS: ${VEL_AUDIT_CALENDARS:-}
+      VEL_STRIPE_PRICES: ${VEL_STRIPE_PRICES:-}
+    secrets:
+      - api_dsn
+      - system_dsn
+      - keyring
+      - csrf_key
+      - link_key
+      - gateway_cert
+      - gateway_key
+      - gateway_client_ca
+      - smtp_password
+      - stripe_webhook_secrets
+      - stripe_secret_key
+    # The worker gateway (mutual TLS) is published only on the WireGuard address, never on a public interface.
+    ports:
+      - "${VEL_WG_ADDRESS:?the core host's WireGuard address, for example 10.8.0.1}:8443:8443"
+    networks: [core, egress]
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      # distroless has no shell or curl: the binary probes itself.
+      test: ["CMD", "/service", "-healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
+    mem_limit: 1g
+    pids_limit: 512
+
+  statuspage:
+    <<: *hardening
+    image: ${VEL_STATUSPAGE_IMAGE:?set VEL_STATUSPAGE_IMAGE to the signed vel-statuspage image digest}
+    user: "65532:65532"
+    environment:
+      VEL_STATUSPAGE_ADDR: 0.0.0.0:8081
+      VEL_STATUSPAGE_ASK_ADDR: 0.0.0.0:8082
+      VEL_STATUSPAGE_HOST: ${VEL_STATUS_HOST}
+      VEL_TRUSTED_PROXIES: ${VEL_CORE_SUBNET:-172.28.0.0/24}
+      VEL_STATUSPAGE_DSN_FILE: /run/secrets/statuspage_dsn
+    secrets: [statuspage_dsn]
+    networks: [core]
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/service", "-healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+    mem_limit: 256m
+    pids_limit: 256
+
+  postgres:
+    <<: *hardening
+    # postgres:18-alpine (digest verified 2026-10-16)
+    image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+    read_only: false # postgres writes its data directory and socket directory
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    environment:
+      POSTGRES_USER: vel_owner
+      POSTGRES_DB: vel
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_owner_password
+    command:
+      - postgres
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - log_connections=on
+      - -c
+      - log_disconnections=on
+      - -c
+      - log_min_duration_statement=1000
+      - -c
+      - shared_buffers=${VEL_PG_SHARED_BUFFERS:-512MB}
+      - -c
+      - max_connections=100
+    secrets: [pg_owner_password]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [core]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vel_owner -d vel"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: ${VEL_PG_MEM_LIMIT:-2g}
+    shm_size: 256m
+
+  prometheus:
+    <<: *hardening
+    # prom/prometheus v3.15.1 (digest verified 2026-10-26)
+    image: prom/prometheus@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2
+    user: "65534:65534"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --web.listen-address=0.0.0.0:9090
+    volumes:
+      - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prom_data:/prometheus
+    networks: [core]
+    mem_limit: 512m
+
+  loki:
+    <<: *hardening
+    # grafana/loki 3.7.9 (digest verified 2026-10-26)
+    image: grafana/loki@sha256:0db216b630ae1f348a1584c67f3cead8b4c1fc839169a39501db664744158e28
+    user: "10001:10001"
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ../observability/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/loki
+    networks: [core]
+    mem_limit: 512m
+
+  alloy:
+    <<: *hardening
+    # grafana/alloy v1.21.2 (digest verified 2026-10-26). Reads the container log files (read-only); has no network
+    # access beyond Loki and no access to the Docker socket.
+    image: grafana/alloy@sha256:89a5a320168387336b9ac3c850609c3ba7757eadd4ae5f1d819deb35e9854b18
+    user: "0:0" # container log files are root-owned; the container is read-only with no capabilities
+    cap_add: [DAC_READ_SEARCH]
+    command: ["run", "--storage.path=/tmp/alloy", "--server.http.listen-addr=127.0.0.1:12345", "/etc/alloy/config.alloy"]
+    volumes:
+      - ../observability/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    tmpfs: ["/tmp"]
+    networks: [core]
+    mem_limit: 256m
+
+  grafana:
+    <<: *hardening
+    # grafana/grafana 13.2.4 (digest verified 2026-10-26)
+    image: grafana/grafana@sha256:dbbc38ea21103cefb50396340cd88afec779c7e070b0a7bf5a75b4ce46651d3f
+    user: "472:472"
+    environment:
+      GF_SERVER_HTTP_ADDR: 0.0.0.0
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    secrets: [grafana_admin_password]
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    tmpfs: ["/tmp"]
+    # Not published to the internet: reach it through WireGuard at ${VEL_WG_ADDRESS}:3000.
+    ports:
+      - "${VEL_WG_ADDRESS}:3000:3000"
+    # Docker cannot publish a port of a container that sits only on an internal network, so Grafana also joins
+    # "mgmt". Nothing else is on it, and its port is bound to the WireGuard address only.
+    networks: [core, mgmt]
+    mem_limit: 512m
+
+networks:
+  edge: {}
+  core:
+    internal: true
+    ipam:
+      config: [{ subnet: "${VEL_CORE_SUBNET:-172.28.0.0/24}" }]
+  egress: {}
+  mgmt: {}
+
+secrets:
+  api_dsn: { file: "${VEL_SECRETS_DIR:?directory the secrets were decrypted into (tmpfs)}/api_dsn" }
+  system_dsn: { file: "${VEL_SECRETS_DIR}/system_dsn" }
+  statuspage_dsn: { file: "${VEL_SECRETS_DIR}/statuspage_dsn" }
+  pg_owner_password: { file: "${VEL_SECRETS_DIR}/pg_owner_password" }
+  keyring: { file: "${VEL_SECRETS_DIR}/keyring" }
+  csrf_key: { file: "${VEL_SECRETS_DIR}/csrf_key" }
+  link_key: { file: "${VEL_SECRETS_DIR}/link_key" }
+  gateway_cert: { file: "${VEL_SECRETS_DIR}/gateway_cert" }
+  gateway_key: { file: "${VEL_SECRETS_DIR}/gateway_key" }
+  gateway_client_ca: { file: "${VEL_SECRETS_DIR}/gateway_client_ca" }
+  smtp_password: { file: "${VEL_SECRETS_DIR}/smtp_password" }
+  stripe_secret_key: { file: "${VEL_SECRETS_DIR}/stripe_secret_key" }
+  stripe_webhook_secrets: { file: "${VEL_SECRETS_DIR}/stripe_webhook_secrets" }
+  grafana_admin_password: { file: "${VEL_SECRETS_DIR}/grafana_admin_password" }
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  pgdata: {}
+  prom_data: {}
+  loki_data: {}
+  grafana_data: {}

@@ -1,0 +1,31 @@
+# One regional check worker. Run on its own host in each region. It has no database access and no secrets other than
+# its own certificate (issued by `velca`, revocable). It reaches the core host only through WireGuard.
+#
+#   VEL_WORKER_IMAGE=ghcr.io/OWNER/vel-worker@sha256:... VEL_GATEWAY_URL=https://10.8.0.1:8443 \
+#   VEL_CERT_DIR=/etc/vel/worker docker compose -f deploy/prod/worker.yml up -d
+#
+# /etc/vel/worker must contain worker.crt, worker.key (mode 0400, owned by the container user) and ca.crt.
+name: vel-worker
+
+services:
+  worker:
+    image: ${VEL_WORKER_IMAGE:?set VEL_WORKER_IMAGE to the signed vel-worker image digest}
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    environment:
+      VEL_GATEWAY_URL: ${VEL_GATEWAY_URL:?the gateway URL over WireGuard, for example https://10.8.0.1:8443}
+      VEL_WORKER_CERT: /certs/worker.crt
+      VEL_WORKER_KEY: /certs/worker.key
+      VEL_GATEWAY_CA: /certs/ca.crt
+      VEL_WORKER_CONCURRENCY: ${VEL_WORKER_CONCURRENCY:-20}
+    volumes:
+      - ${VEL_CERT_DIR:?directory with worker.crt, worker.key and ca.crt}:/certs:ro
+    mem_limit: 512m
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }

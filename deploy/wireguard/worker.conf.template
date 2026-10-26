@@ -1,0 +1,13 @@
+# /etc/wireguard/wg0.conf on a WORKER (or browser-runner) host. Replace the address with this host's own.
+[Interface]
+Address = 10.8.0.11/32
+PostUp = wg set %i private-key /etc/wireguard/private.key
+
+[Peer]
+# core
+PublicKey = REPLACE_WITH_CORE_PUBLIC_KEY
+Endpoint = core.example.com:51820
+# Only the core's WireGuard address goes through the tunnel: the worker's checks leave from its own public address,
+# which is the point of having a worker in that region.
+AllowedIPs = 10.8.0.1/32
+PersistentKeepalive = 25

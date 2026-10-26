@@ -31,6 +31,7 @@ import (
 	"github.com/vel-app/vel/api/internal/jobs"
 	"github.com/vel-app/vel/api/internal/links"
 	"github.com/vel-app/vel/api/internal/maintenance"
+	"github.com/vel-app/vel/api/internal/metrics"
 	"github.com/vel-app/vel/api/internal/monitors"
 	"github.com/vel-app/vel/api/internal/oncall"
 	"github.com/vel-app/vel/api/internal/postmortem"
@@ -61,7 +62,11 @@ func reservedHosts(baseOrigin, statusHost string) []string {
 
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
+	healthcheck := flag.Bool("healthcheck", false, "probe /healthz on the local listener and exit 0 when healthy (container health check)")
 	flag.Parse()
+	if *healthcheck {
+		os.Exit(httpsec.ProbeExit(os.Getenv("VEL_API_ADDR"), "127.0.0.1:8080", "/healthz"))
+	}
 	if *showVersion {
 		fmt.Println(buildinfo.Version)
 		return
@@ -245,7 +250,20 @@ func main() {
 		log.Warn("VEL_SYSTEM_DSN not set: scheduler and worker gateway are disabled")
 	}
 
-	handler := httpapi.New(func(ctx context.Context) error { return pool.Ping(ctx) }, routes...) // after the scheduler block, which may add the public heartbeat routes
+	var reg *metrics.Registry
+	if cfg.MetricsAddr != "" {
+		reg = metrics.New(buildinfo.Version)
+		reg.AddGauges(func() map[string]float64 {
+			st := pool.Stat()
+			return map[string]float64{
+				"vel_db_pool_acquired_conns": float64(st.AcquiredConns()),
+				"vel_db_pool_idle_conns":     float64(st.IdleConns()),
+				"vel_db_pool_max_conns":      float64(st.MaxConns()),
+			}
+		})
+		serve("metrics", func() error { return httpsec.Serve(ctx, httpsec.NewServer(cfg.MetricsAddr, reg.Handler()), log) })
+	}
+	handler := httpapi.New(func(ctx context.Context) error { return pool.Ping(ctx) }, reg, routes...) // after the scheduler block, which may add the public heartbeat routes
 	serve("api", func() error { return httpsec.Serve(ctx, httpsec.NewServer(cfg.Addr, handler), log) })
 	wg.Wait()
 	close(errs)

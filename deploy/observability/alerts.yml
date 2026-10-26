@@ -1,0 +1,53 @@
+# Alert rules. Prometheus evaluates them and shows them in its UI and in Grafana; delivery (e-mail, chat) is configured
+# in Grafana's contact points (docs/deployment.md). Vel's own status page should also watch /readyz from outside.
+groups:
+  - name: vel
+    rules:
+      - alert: ApiDown
+        expr: up{job="vel-api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "The Vel API is not answering scrapes"
+          runbook: "docs/runbooks/database-outage.md and docs/runbooks/deploy.md"
+
+      - alert: EdgeDown
+        expr: up{job="caddy"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "The public front door (Caddy) is not answering scrapes"
+          runbook: "docs/runbooks/deploy.md"
+
+      - alert: ApiServerErrors
+        expr: |
+          sum(rate(vel_http_requests_total{class="5xx"}[5m]))
+            / clamp_min(sum(rate(vel_http_requests_total[5m])), 0.1) > 0.02
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 2% of API requests fail with 5xx"
+          runbook: "docs/runbooks/database-outage.md"
+
+      - alert: ApiSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(vel_http_request_duration_seconds_bucket{route!~"GET /l/.*"}[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "API p95 latency is above 1 second"
+
+      - alert: DatabasePoolSaturated
+        expr: vel_db_pool_acquired_conns / vel_db_pool_max_conns > 0.9
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "The API's database connection pool is over 90% in use"
+
+      - alert: LoginFailureSpike
+        expr: sum(rate(vel_http_requests_total{route="POST /v1/auth/login",class="4xx"}[5m])) > 2
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Many failed sign-ins (credential stuffing?)"
+          runbook: "docs/runbooks/incident-response.md"

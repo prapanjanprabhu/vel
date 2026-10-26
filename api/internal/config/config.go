@@ -28,10 +28,11 @@ func OSEnv() Env { return Env{Getenv: os.Getenv, ReadFile: os.ReadFile} }
 
 // API is the validated configuration of the API process.
 type API struct {
-	Addr    string
-	DSN     string
-	Auth    auth.Config
-	Keyring *envelope.Keyring
+	Addr        string
+	MetricsAddr string // optional private address for /metrics (VEL_METRICS_ADDR); empty = off
+	DSN         string
+	Auth        auth.Config
+	Keyring     *envelope.Keyring
 
 	// Scheduler and worker gateway (enabled when VEL_SYSTEM_DSN is set).
 	SystemDSN       string // role vel_system
@@ -113,6 +114,10 @@ func LoadAPI(e Env) (*API, error) {
 	cfg := &API{Addr: "127.0.0.1:8080", Auth: auth.DefaultConfig()}
 	if v := e.Getenv("VEL_API_ADDR"); v != "" {
 		cfg.Addr = v
+	}
+	cfg.MetricsAddr = strings.TrimSpace(e.Getenv("VEL_METRICS_ADDR"))
+	if cfg.MetricsAddr != "" && cfg.MetricsAddr == cfg.Addr {
+		errs = append(errs, errors.New("VEL_METRICS_ADDR must differ from VEL_API_ADDR: metrics are never served on the public listener"))
 	}
 	cfg.DSN = req("VEL_API_DSN")
 	origin := req("VEL_BASE_ORIGIN")

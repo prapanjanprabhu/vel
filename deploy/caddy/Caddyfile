@@ -1,0 +1,125 @@
+# Vel's public front door (Caddy). The only container that publishes ports 80/443.
+#
+#   {$VEL_APP_HOST}      dashboard (static files baked into the image) + /v1 /hb /l /healthz /readyz proxied to the API
+#   {$VEL_STATUS_HOST}   shared public status pages (read-only service)
+#   https://             any customer-owned status-page domain: a certificate is issued only after the status-page
+#                        service confirms the hostname is a verified custom domain (on-demand TLS "ask")
+#
+# Caddy sets X-Forwarded-For itself; the API trusts it only from the proxy network (VEL_TRUSTED_PROXIES), so a client
+# cannot forge its address. Headers for the dashboard come from web/security-headers.json (kept identical by
+# scripts/check-caddy-headers.mjs, run in CI).
+{
+	email {$VEL_ACME_EMAIL}
+	admin off
+	# Certificates for customer domains are never issued blindly: ask the status-page service first.
+	on_demand_tls {
+		ask http://statuspage:8082/ask
+	}
+	metrics
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+			idle 2m
+		}
+		max_header_size 16KB
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+(secure_headers) {
+	header {
+		-Server
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; manifest-src 'self'; upgrade-insecure-requests"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), microphone=(), payment=(), usb=(), publickey-credentials-get=(self), publickey-credentials-create=(self)"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Embedder-Policy "require-corp"
+		Cross-Origin-Resource-Policy "same-origin"
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+	}
+}
+
+# Internal scrape endpoint for Prometheus. Not published: reachable only on the private compose network.
+:2020 {
+	bind 0.0.0.0
+	handle /metrics {
+		metrics
+	}
+	handle {
+		respond 404
+	}
+}
+
+{$VEL_APP_HOST} {
+	encode zstd gzip
+
+	# The API sets its own security headers; Caddy only routes.
+	@api path /v1/* /hb/* /l/* /healthz /readyz
+	handle @api {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy api:8080 {
+			header_up -X-Forwarded-Host
+			health_uri /healthz
+			health_interval 10s
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 30s
+			}
+		}
+	}
+
+	handle {
+		import secure_headers
+		root * /srv/web
+		@hashed path /_next/static/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header !@hashed Cache-Control "no-store"
+		try_files {path} {path}.html {path}/index.html
+		file_server
+	}
+
+	handle_errors {
+		import secure_headers
+		root * /srv/web
+		rewrite * /404.html
+		header Cache-Control "no-store"
+		file_server {
+			status {err.status_code}
+		}
+	}
+}
+
+{$VEL_STATUS_HOST} {
+	encode zstd gzip
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy statuspage:8081 {
+		header_up -X-Forwarded-Host
+		health_uri /healthz
+		health_interval 10s
+	}
+}
+
+# Customer domains. Certificates are issued on demand, only for hostnames the "ask" endpoint approves.
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy statuspage:8081 {
+		health_uri /healthz
+		health_interval 10s
+	}
+}

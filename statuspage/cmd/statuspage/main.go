@@ -80,7 +80,11 @@ func loadSettings(env func(string) string) (settings, error) {
 
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
+	healthcheck := flag.Bool("healthcheck", false, "probe /healthz on the local listener and exit 0 when healthy (container health check)")
 	flag.Parse()
+	if *healthcheck {
+		os.Exit(httpsec.ProbeExit(os.Getenv("VEL_STATUSPAGE_ADDR"), "127.0.0.1:8081", "/healthz"))
+	}
 	if *showVersion {
 		fmt.Println(buildinfo.Version)
 		return

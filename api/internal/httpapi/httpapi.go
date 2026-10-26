@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/vel-app/vel/api/internal/metrics"
 	"github.com/vel-app/vel/pkg/buildinfo"
 	"github.com/vel-app/vel/pkg/httpsec"
 )
@@ -33,7 +34,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // New assembles the HTTP surface: /healthz (the process is up), /readyz (it can serve: ready, when set, must succeed
 // within two seconds) and the modules' routes. A failing readiness check answers 503 with no detail.
-func New(ready func(context.Context) error, register ...func(*http.ServeMux)) http.Handler {
+// reg, when not nil, records request counts and latencies per route pattern.
+func New(ready func(context.Context) error, reg *metrics.Registry, register ...func(*http.ServeMux)) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": buildinfo.Version})
@@ -51,6 +53,9 @@ func New(ready func(context.Context) error, register ...func(*http.ServeMux)) ht
 	})
 	for _, r := range register {
 		r(mux)
+	}
+	if reg != nil {
+		return Wrap(reg.Middleware(mux)) // innermost, so it sees the pattern the mux matched
 	}
 	return Wrap(mux)
 }

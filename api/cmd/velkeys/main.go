@@ -9,7 +9,7 @@
 // by anyone else in the meantime.
 //
 // It connects with VEL_MIGRATE_DSN (the owner role, which can see every team; never a flag, so it stays out of process
-// listings) and reads VEL_KEYRING / VEL_KEYRING_ACTIVE, each also as <NAME>_FILE.
+// listings; or VEL_MIGRATE_DSN_FILE) and reads VEL_KEYRING / VEL_KEYRING_ACTIVE, each also as <NAME>_FILE.
 package main
 
 import (
@@ -224,7 +224,11 @@ func run(args []string, out, errw io.Writer) int {
 		say(errw, "error:", err)
 		return 2
 	}
-	dsn := os.Getenv("VEL_MIGRATE_DSN")
+	dsn, err := value("VEL_MIGRATE_DSN")
+	if err != nil {
+		say(errw, "error:", err)
+		return 2
+	}
 	if dsn == "" {
 		say(errw, "error: VEL_MIGRATE_DSN is required")
 		return 2
