@@ -1,6 +1,6 @@
 module github.com/vel-app/vel/statuspage
 
-go 1.27.3
+go 1.27.4
 
 replace github.com/vel-app/vel/pkg => ../pkg
 
