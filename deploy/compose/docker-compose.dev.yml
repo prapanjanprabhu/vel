@@ -28,7 +28,7 @@ services:
 
   mailpit:
     # axllent/mailpit:v1.30 (digest verified 2026-10-16). Catches all dev email; nothing leaves the machine.
-    image: axllent/mailpit:v1.30@sha256:d5ecbb067db3705fa953d79e1b7f81ef84038df67aba6c52825d8c02a1ea748a
+    image: axllent/mailpit:v1.34@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
     restart: unless-stopped
     ports:
       - "127.0.0.1:1025:1025" # SMTP
