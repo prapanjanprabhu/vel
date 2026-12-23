@@ -76,3 +76,6 @@ With GNU make installed, `make check`, `make up`, `make semgrep` wrap the same s
 ## Running and operating it
 - Local development: see the commands above (`scripts/dev-bootstrap.sh`, then the `run-*-dev.sh` scripts and `npm run dev` inside `web/`).
 - Production: `docs/deployment.md` (architecture and first deployment), `docs/launch-checklist.md`, `docs/capacity-and-cost.md`, and the runbooks in `docs/runbooks/`.
+
+## License
+MIT. See [LICENSE](LICENSE).
