@@ -6,6 +6,7 @@ on:
     branches: [main]
   schedule:
     - cron: "17 3 * * *" # nightly: new CVEs appear without code changes
+  workflow_dispatch: # go-toolchain.yml starts this on its bump branch
 
 permissions:
   contents: read

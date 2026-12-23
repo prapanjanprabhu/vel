@@ -1,6 +1,6 @@
 module github.com/vel-app/vel/api
 
-go 1.27.4
+go 1.27.5
 
 replace github.com/vel-app/vel/pkg => ../pkg
 

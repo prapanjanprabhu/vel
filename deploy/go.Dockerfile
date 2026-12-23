@@ -2,8 +2,8 @@
 #   docker build -f deploy/go.Dockerfile --build-arg MODULE=api --build-arg CMD=api -t vel-api .
 # Result: static binary, distroless, non-root, no shell, no package manager.
 
-# golang:1.27-alpine = go1.27.4 (digest verified 2026-11-12)
-FROM golang:1.27-alpine@sha256:eb61c3873c97416fff0116553fff65d67a3549f72e11d9758849a689cdd8b523 AS build
+# golang:1.27.5-alpine (digest verified 2026-12-23)
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 ARG MODULE
 ARG CMD
 ARG VERSION=dev

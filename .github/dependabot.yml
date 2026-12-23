@@ -9,6 +9,9 @@ updates:
   - package-ecosystem: docker
     directories: [/deploy]
     schedule: { interval: weekly }
+    ignore:
+      # Moves with go.work and every go.mod: .github/workflows/go-toolchain.yml (scripts/go-version.sh bump).
+      - dependency-name: golang
   - package-ecosystem: docker-compose
     directories: [/deploy/compose]
     schedule: { interval: weekly }

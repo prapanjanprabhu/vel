@@ -1,6 +1,6 @@
 module github.com/vel-app/vel/worker
 
-go 1.27.4
+go 1.27.5
 
 require github.com/vel-app/vel/pkg v0.0.0
 

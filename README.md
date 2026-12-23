@@ -24,6 +24,7 @@ With GNU make installed, `make check`, `make up`, `make semgrep` wrap the same s
 - Pinned GitHub Actions (commit SHAs), base images (digests), tool versions.
 - gofmt, go vet, staticcheck, golangci-lint (forbids the default HTTP client and raw dialing), gosec, govulncheck, Semgrep (`semgrep/vel.yml`), Gitleaks, Trivy, OSV-Scanner, Syft SBOM.
 - Releases: images signed with cosign (keyless) plus SBOM attestation.
+- One Go release in `go.work`, every `go.mod` and the build image (`bash scripts/go-version.sh check`). Go patch releases fix standard-library advisories that fail govulncheck; `.github/workflows/go-toolchain.yml` opens a pull request moving every pin each time one ships. To move by hand, or to a new minor: `bash scripts/go-version.sh bump 1.28.0`.
 
 ## Running and operating it
 - Local development: see the commands above (`scripts/dev-bootstrap.sh`, then the `run-*-dev.sh` scripts and `npm run dev` inside `web/`).
