@@ -78,4 +78,4 @@ With GNU make installed, `make check`, `make up`, `make semgrep` wrap the same s
 - Production: `docs/deployment.md` (architecture and first deployment), `docs/launch-checklist.md`, `docs/capacity-and-cost.md`, and the runbooks in `docs/runbooks/`.
 
 ## License
-MIT. See [LICENSE](LICENSE).
+Source-available for viewing only. All rights reserved. You may read the code, but copying, modifying or using it, commercially or not, needs written permission and may require payment. See [LICENSE](LICENSE).

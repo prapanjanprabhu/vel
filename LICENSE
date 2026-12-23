@@ -1,21 +1,42 @@
-MIT License
+Vel - Proprietary Source-Available License
 
-Copyright (c) 2026 Pon Prapanjan Prabhu
+Copyright (c) 2026 Pon Prapanjan Prabhu. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This repository is published so that employers, recruiters and other people
+can read the code and judge the author's work. Publishing it is not a grant
+of any right to use it.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. What you may do
+   You may view the source code on GitHub and read it for personal,
+   non-commercial evaluation and learning.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. What you may not do without written permission
+   You may not copy, clone for use, fork for use, modify, adapt, translate,
+   redistribute, sublicense, sell, host, or offer as a service, any part of
+   this software or its documentation. You may not use any part of it in a
+   product, service, internal tool, course, competition entry, or any other
+   project, whether commercial or not. You may not remove or change this
+   notice or any copyright notice.
+
+3. Commercial use and other permissions
+   Any other use requires a separate written license from the copyright
+   holder, which may require payment. To ask, contact the author through
+   the GitHub profile https://github.com/prapanjanprabhu or LinkedIn
+   https://www.linkedin.com/in/prapanjan-prabhu/.
+
+4. Enforcement
+   Use outside these terms is copyright infringement. The copyright holder
+   reserves all legal remedies, including injunction, damages and recovery of
+   legal costs, to the fullest extent the law allows.
+
+5. Third-party components
+   Dependencies keep their own licenses. This license covers only the
+   author's original code and documentation in this repository.
+
+6. No warranty
+   The software is provided "as is", without warranty of any kind, and the
+   author is not liable for any damages arising from its use.
+
+Nothing in this license limits the rights that GitHub's Terms of Service give
+to users of the GitHub platform, such as viewing and forking a public
+repository within GitHub.
