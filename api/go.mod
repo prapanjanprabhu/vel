@@ -11,8 +11,8 @@ require (
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/vel-app/vel/migrations v0.0.0
 	github.com/vel-app/vel/pkg v0.0.0
-	golang.org/x/crypto v0.60.0
-	golang.org/x/text v0.44.0
+	golang.org/x/crypto v0.62.0
+	golang.org/x/text v0.45.0
 )
 
 require (
@@ -26,9 +26,9 @@ require (
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/tinylib/msgp v1.6.4 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
-	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 )
 
 replace github.com/vel-app/vel/migrations => ../migrations
