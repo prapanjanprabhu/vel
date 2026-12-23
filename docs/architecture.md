@@ -1,7 +1,5 @@
 # Vel — Architecture (Step 1)
 
-Product name "Vel" is an assumption (taken from the project folder); it is only a string and trivially renamed.
-
 ## 1. Decisions from kickoff
 
 | Question | Answer | Consequence |

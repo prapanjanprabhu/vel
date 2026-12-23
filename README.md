@@ -1,6 +1,56 @@
 # Vel
 
-Security-first reliability platform: external uptime monitoring, status pages, incident management and on-call, synthetic browser checks, and domain and website security watch. Vel runs checks from outside and installs nothing on customer servers (see `docs/adr/0023-product-boundary-healer.md`). See `docs/` for the threat model, architecture, data model and ADRs.
+[![ci](https://github.com/prapanjanprabhu/vel/actions/workflows/ci.yml/badge.svg)](https://github.com/prapanjanprabhu/vel/actions/workflows/ci.yml)
+[![security](https://github.com/prapanjanprabhu/vel/actions/workflows/security.yml/badge.svg)](https://github.com/prapanjanprabhu/vel/actions/workflows/security.yml)
+
+**Know about it before your customers do.**
+
+Vel is a security-first reliability platform: external uptime monitoring, incident response with on-call, public status pages, synthetic browser checks, and domain and website security watch. It runs every check from outside and installs nothing on customer servers (see [ADR-0023](docs/adr/0023-product-boundary-healer.md)).
+
+Built with Go, TypeScript (Next.js) and PostgreSQL.
+
+## What it does
+- **Monitoring from three regions.** http, keyword, ssl, tcp and heartbeat monitors are checked from India, Europe and the US. An outage is confirmed only when two regions agree, which keeps one flaky network path from paging anyone.
+- **Incidents and on-call.** A failed check or a failing heartbeat job opens an incident automatically. Acknowledge, mitigate and resolve it, add notes, and every step is timestamped. Schedules, escalation and a postmortem draft are built in.
+- **Alerts.** Email, Telegram, Slack and webhooks.
+- **Public status pages.** Served by a separate read-only service. An outage shows up on the page, and it recovers on its own once the regions confirm.
+- **Tamper-evident audit log.** Every change goes into a per-tenant hash chain that can be verified in one click or offline with the `velaudit` CLI. Hourly Merkle batches can optionally be anchored with OpenTimestamps ([ADR-0022](docs/adr/0022-audit-anchoring.md)). Anchoring needs calendars configured, so a fresh install builds the batches but does not stamp them.
+- **Security watch.** Domain, DNS, TLS, certificate transparency, headers, open ports and content-change checks.
+- **Synthetic browser checks.** Playwright runs in an isolated, sandboxed runner.
+
+## Architecture
+```mermaid
+flowchart LR
+  U[Browser users] --> CADDY[Caddy: TLS and headers]
+  V[Status page visitors] --> CADDY
+  CADDY --> WEB[web: Next.js]
+  CADDY --> API["api: Go modular monolith<br/>auth, monitors, incidents, alerts,<br/>scheduler and quorum, audit"]
+  CADDY --> SP["statuspage: Go, read-only"]
+  WEB --> API
+  API --> PG[("PostgreSQL<br/>row-level security, audit chain")]
+  SP --> PG
+  W1[worker IN] -->|mTLS| API
+  W2[worker EU] -->|mTLS| API
+  W3[worker US] -->|mTLS| API
+  API --> BR[browser-runner: sandboxed Playwright]
+  API --> AL[Email, Telegram, Slack, webhooks]
+```
+Workers are stateless and have no database access. The full picture, with trust zones and data flows, is in [docs/architecture.md](docs/architecture.md).
+
+## Repository layout
+| Path | What it is |
+|---|---|
+| `api/` | Go API, scheduler, quorum, incidents, on-call, alerting, audit |
+| `worker/` | Stateless regional check worker |
+| `statuspage/` | Read-only public status page service |
+| `web/` | Next.js dashboard (TypeScript, Tailwind) |
+| `browser-runner/` | Sandboxed Playwright runner |
+| `pkg/` | Shared Go module: safenet, httpsec, buildinfo, auditlog |
+| `migrations/` | Numbered SQL migrations, roles, row-level security and isolation tests |
+| `deploy/` | Compose files, Caddy, WireGuard, observability, systemd |
+| `docs/` | Architecture, threat model, data model, API docs, ADRs, runbooks |
+
+More detail in [docs/repo-tree.md](docs/repo-tree.md).
 
 ## Prerequisites
 Go (version pinned in `go.work`), Docker, Git Bash (Windows) or any POSIX shell, Python 3.12 (for pre-commit/semgrep).
@@ -16,9 +66,6 @@ bash scripts/dev-bootstrap.sh      # migrate + role passwords + local api.env (g
 bash scripts/run-api-dev.sh        # API on http://127.0.0.1:8080 (see docs/auth-api.md)
 ```
 With GNU make installed, `make check`, `make up`, `make semgrep` wrap the same scripts.
-
-## Layout
-`pkg/` shared Go module (safenet, httpsec, buildinfo) used by api, worker and statuspage. Other directories are described in `docs/repo-tree.md`.
 
 ## Rules enforced in CI
 - Pinned GitHub Actions (commit SHAs), base images (digests), tool versions.
