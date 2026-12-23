@@ -10,6 +10,6 @@
     "start": "node src/main.mjs"
   },
   "dependencies": {
-    "playwright-core": "1.63.0"
+    "playwright-core": "1.66.1"
   }
 }
