@@ -28,6 +28,7 @@ jobs:
         with:
           go-version-file: api/go.mod
           cache: true
+          cache-dependency-path: "**/go.sum"
       - run: bash scripts/install-tools.sh
       - name: gosec
         run: |
@@ -50,6 +51,7 @@ jobs:
         with:
           go-version-file: api/go.mod
           cache: true
+          cache-dependency-path: "**/go.sum"
       - name: Fuzz 45 s per target
         run: bash scripts/fuzz.sh 45
 
@@ -82,6 +84,7 @@ jobs:
         with:
           go-version-file: api/go.mod
           cache: true
+          cache-dependency-path: "**/go.sum"
       - run: bash scripts/install-tools.sh
       - name: Scan full history
         run: |
@@ -116,6 +119,7 @@ jobs:
         with:
           go-version-file: api/go.mod
           cache: true
+          cache-dependency-path: "**/go.sum"
       - run: bash scripts/install-tools.sh
       - name: Scan lockfiles
         run: |
