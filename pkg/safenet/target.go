@@ -190,7 +190,12 @@ func ParseHTTPTarget(raw string) (*Target, error) {
 	if u.Path == "" {
 		norm.Path, norm.RawPath = "/", ""
 	}
-	norm2, err := url.Parse(norm.String())
+	// Percent-encoding can triple the length, so the limit applies to the normalised form as well.
+	s := norm.String()
+	if len(s) > maxURLLen {
+		return nil, fmt.Errorf("%w: URL is too long once encoded", ErrInvalidTarget)
+	}
+	norm2, err := url.Parse(s)
 	if err != nil {
 		return nil, fmt.Errorf("%w: malformed URL", ErrInvalidTarget)
 	}

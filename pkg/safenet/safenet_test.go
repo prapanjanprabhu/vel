@@ -121,6 +121,9 @@ func TestParseHTTPTargetRejectsSSRFTricks(t *testing.T) {
 	if _, err := safenet.ParseHTTPTarget("http://example.com/" + strings.Repeat("a", 2100)); err == nil {
 		t.Error("over-long URL accepted")
 	}
+	if _, err := safenet.ParseHTTPTarget("http://example.com/" + strings.Repeat("\xcd", 1000)); err == nil {
+		t.Error("URL that is over-long once percent-encoded accepted")
+	}
 
 	// Policy refusals are distinguishable from syntax errors.
 	_, err := safenet.ParseHTTPTarget("http://169.254.169.254/")
